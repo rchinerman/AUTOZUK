@@ -205,7 +205,13 @@ assert(sMR_offTick.score < sBlobPlusRanger.score,
 assert(sBlobPlusRanger.score < sMR_sameTick.score,
   '1t-alt Blob+Ranger (' + sBlobPlusRanger.score + ') beats same-tick M+R (' + sMR_sameTick.score + ')');
 
-// 12b. Custom weight overrides & reset
+// 12b. Bat + Blob cannot be 1t-alternated (3t Bat breaks 2t cycle)
+const sBatBlob = scoreWaveStartResult([mob('bat','range',3,22,5,1), mob('blob','blob',3,22,2,2)], [], {x:18,y:5}, fullRegion);
+const fgBatBlob = wsBuildFlickGuide([mob('bat','range',3,22,5,1), mob('blob','blob',3,22,2,2)], {x:18,y:5}, {x:18,y:5}, false, null);
+assert(sBatBlob.score >= 58 && fgBatBlob && fgBatBlob.type === 'bat-blob',
+  'Bat+Blob penalized (' + sBatBlob.score + ') and warns cannot 1t-alt (' + (fgBatBlob && fgBatBlob.label) + ')');
+
+// 12c. Custom weight overrides & reset
 wsApplyWeightOverrides({ conflictPairOffTick: { 'mager+ranger': 25 }, blobPlusFixedBase: { ranger: 80 } });
 assert(WAVE_START_WEIGHTS.conflictPairOffTick['mager+ranger'] === 25 && WAVE_START_WEIGHTS.blobPlusFixedBase.ranger === 80,
   'wsApplyWeightOverrides updates live weights');

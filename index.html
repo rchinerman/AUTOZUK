@@ -1504,7 +1504,7 @@ const DEFAULT_WAVE_START_WEIGHTS={
   trappedMagerRespawn:{ranger:4,meleer:3,bat:4,blob:3},
   trappedMeleerDigWithMager:18,
   trappedMeleerDigWithRanger:5,
-  blobPlusFixedBase:{bat:48,meleer:56,ranger:60,mager:64},
+  blobPlusFixedBase:{bat:58,meleer:56,ranger:60,mager:64},
   extraBlobPenalty:14,
   conflictPairOffTick:{
     'bat+mager':26,
@@ -2110,6 +2110,15 @@ function wsBuildFlickGuide(seeing,fromPos,toPos,walkOnly,setupPos){
   // Case 1: Blob + 1 fixed style
   if(reps.length===1&&blobs.length>0){
     let p1=prayFor(reps[0].style);
+    if(reps[0].type==='bat'){
+      return{
+        type:'bat-blob',gap:0,walkOnly:!!walkOnly,setupPos:setupPos||null,
+        fromPos,toPos,directionText:dirText,moveVerb:verb,
+        firstPrayer:'range',sequence:['range','range','range','range'],hitSlots:[0],
+        label:'Cannot 1t-Alt (3t Bat)',
+        hint:'3-tick Bat breaks 1t alternating — camp Range (prevents stat drain) and burst the Bat first (~8t), risking ~1 Blob hit.'
+      };
+    }
     let p2=(p1==='mage')?'range':'mage';
     return{
       type:'blob-alt',gap:1,walkOnly:!!walkOnly,setupPos:setupPos||null,
@@ -5329,7 +5338,7 @@ function wsFlickGuideHtml(fg){
     movesHtml=`<div class="ws-flick-moves"><span class="step-dir">${htmlEscape(fg.moveVerb)} ${htmlEscape(fg.directionText)}</span> from (${fg.fromPos.x}, ${fg.fromPos.y}) → <strong>(${fg.toPos.x}, ${fg.toPos.y})</strong></div>`;
   }
   let stripHtml='';
-  if(fg.sequence&&fg.sequence.length===4&&fg.type!=='same-tick'&&fg.type!=='bat-mix'&&fg.type!=='multi'){
+  if(fg.sequence&&fg.sequence.length===4&&fg.type!=='same-tick'&&fg.type!=='bat-mix'&&fg.type!=='bat-blob'&&fg.type!=='multi'){
     let hitSet=new Set(fg.hitSlots||[]);
     stripHtml='<div class="ws-flick-strip">'+fg.sequence.map((p,i)=>{
       let isHit=hitSet.has(i);
@@ -5337,7 +5346,7 @@ function wsFlickGuideHtml(fg){
       return `<div class="ws-flick-slot${isHit?' hit':''}">${img}<span>T${i+1}${isHit?' ●':''}</span></div>`;
     }).join('')+'</div>';
   }
-  let sameCls=(fg.type==='same-tick'||fg.type==='multi')?' same-tick':'';
+  let sameCls=(fg.type==='same-tick'||fg.type==='bat-blob'||fg.type==='multi')?' same-tick':'';
   return `<div class="ws-flick-box${sameCls}">
     <div class="ws-flick-head"><span>Stack Step-Out &amp; Flick Guide</span><span>${htmlEscape(fg.label)}</span></div>
     ${movesHtml}
@@ -5805,7 +5814,7 @@ const WS_WEIGHT_GROUPS=[
       {path:['blobPlusFixedBase','mager'],label:'Blob + Mager'},
       {path:['blobPlusFixedBase','ranger'],label:'Blob + Ranger'},
       {path:['blobPlusFixedBase','meleer'],label:'Blob + Meleer'},
-      {path:['blobPlusFixedBase','bat'],label:'Blob + Bat'},
+      {path:['blobPlusFixedBase','bat'],label:'Blob + Bat (no 1t alt)'},
       {path:['extraBlobPenalty'],label:'Extra Blob on top (+)'},
       {path:['singleBase','blob'],label:'Solo Blob (1t/2t alt)'}
     ]
@@ -5852,21 +5861,21 @@ const WS_WEIGHT_PRESETS={
   hate1t:()=>{
     let w=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
     w.singleBase.blob=24;
-    w.blobPlusFixedBase={bat:62,meleer:70,ranger:76,mager:80};
+    w.blobPlusFixedBase={bat:72,meleer:70,ranger:76,mager:80};
     w.conflictPairOffTick={'bat+mager':22,'bat+meleer':24,'meleer+ranger':32,'mager+meleer':34,'mager+ranger':36};
     return w;
   },
   noFlick:()=>{
     let w=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
     w.singleBase.blob=22;
-    w.blobPlusFixedBase={bat:60,meleer:68,ranger:72,mager:76};
+    w.blobPlusFixedBase={bat:70,meleer:68,ranger:72,mager:76};
     w.conflictPairOffTick={'bat+mager':38,'bat+meleer':40,'meleer+ranger':58,'mager+meleer':62,'mager+ranger':65};
     return w;
   },
   flicker:()=>{
     let w=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
     w.singleBase.blob=12;
-    w.blobPlusFixedBase={bat:30,meleer:34,ranger:36,mager:38};
+    w.blobPlusFixedBase={bat:44,meleer:34,ranger:36,mager:38};
     w.conflictPairOffTick={'bat+mager':18,'bat+meleer':20,'meleer+ranger':24,'mager+meleer':26,'mager+ranger':28};
     w.offTick2tBonus=8;
     return w;
