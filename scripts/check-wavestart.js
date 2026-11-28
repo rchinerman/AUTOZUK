@@ -259,6 +259,14 @@ assert(meleerStep && meleerStep.killTarget.trappedTarget === true && magerStep &
 assert(!tile1023.plan.hasDigEvent && tile1023.plan.peakStepScore <= 22,
   'X1B2OM3Y5OR6OY4 @(10,23) avoids Meleer dig with peak danger ' + tile1023.plan.peakStepScore);
 
+// 15. Inferno Trainer URL builder (exact coordinate offset +10,+13 via importSpawn +11,+14 => x-1,y-1)
+const itRes = buildInfernoTrainerUrl('X1B2OM3Y5OR6OY4');
+assert(!itRes.error && itRes.total === 6, 'buildInfernoTrainerUrl parses all 6 mobs from X1B2OM3Y5OR6OY4');
+assert(itRes.url === 'https://infernotrainer.com/?wave=74&mager=[[23,12]]&ranger=[[23,25]]&melee=[[1,5]]&blob=[[22,5]]&bat=[[16,17],[15,28]]&copyable',
+  'buildInfernoTrainerUrl matches InfernoTrainer importSpawn coordinates exactly');
+const itEmpty = buildInfernoTrainerUrl('OOOOOOOOO');
+assert(!!itEmpty.error, 'buildInfernoTrainerUrl rejects all-empty spawn code');
+
 globalThis.__tests = tests;
 `;
 

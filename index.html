@@ -457,6 +457,10 @@ dialog.ws-weights-dialog::backdrop{background:#05050bdd;overflow:hidden;overscro
         </div>
         <button class="btn btn-secondary" id="practiceToggleBtn" style="width:100%;font-size:10px;padding:7px" onclick="openPracticeMode()">PRACTICE</button>
         <button class="btn btn-secondary" style="width:100%;font-size:10px;padding:7px;margin-top:6px" onclick="exportTilemarker()">EXPORT TILEMARKER</button>
+        <div style="display:flex;gap:4px;margin-top:6px">
+          <button type="button" class="btn btn-secondary" id="btnInfernoTrainer" style="flex:1;font-size:10px;padding:7px" onclick="openInfernoTrainer()" title="Open this wave's spawns on infernotrainer.com to practice">INFERNO TRAINER ↗</button>
+          <button type="button" class="btn btn-secondary" id="btnCopyInfernoTrainer" style="padding:7px 9px;font-size:10px;letter-spacing:0;flex-shrink:0" onclick="copyInfernoTrainerUrl()" title="Copy infernotrainer.com practice link">COPY</button>
+        </div>
         <div id="exportStatus" style="font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim);text-align:center;margin-top:4px;min-height:14px"></div>
       </div>
     </div>
@@ -850,6 +854,27 @@ function parseSpawnCode(code){
     let ri=0;for(let s of nonNothing)if(s.infNum===0&&ri<remaining.length)s.infNum=remaining[ri++];
   }
   return{spawns,hasIndexInfo:hasExplicit,hasPillarHp,pillarHp,baseCode,sanitizedCode:hasPillarHp?baseCode+suffix:baseCode,invalidPillarSuffix};
+}
+
+function buildInfernoTrainerUrl(spawnCode){
+  let parsed=parseSpawnCode(spawnCode);
+  if(parsed.error)return{error:parsed.error};
+  // InfernoTrainer arena offset vs AUTOZUK is (+10, +13), and its importSpawn() adds (+11, +14)
+  // to each [x, y] pair in the query string, so pass [s.x - 1, s.y - 1].
+  let mager=[],ranger=[],melee=[],blob=[],bat=[];
+  for(let s of parsed.spawns){
+    if(s.type==='nothing')continue;
+    let pt=[s.x-1,s.y-1];
+    if(s.type==='mager')mager.push(pt);
+    else if(s.type==='ranger')ranger.push(pt);
+    else if(s.type==='meleer')melee.push(pt);
+    else if(s.type==='blob')blob.push(pt);
+    else if(s.type==='bat')bat.push(pt);
+  }
+  let total=mager.length+ranger.length+melee.length+blob.length+bat.length;
+  if(total===0)return{error:'No monsters in spawn code'};
+  let url=`https://infernotrainer.com/?wave=74&mager=${JSON.stringify(mager)}&ranger=${JSON.stringify(ranger)}&melee=${JSON.stringify(melee)}&blob=${JSON.stringify(blob)}&bat=${JSON.stringify(bat)}&copyable`;
+  return{url,total,counts:{mager:mager.length,ranger:ranger.length,melee:melee.length,blob:blob.length,bat:bat.length},parsed};
 }
 
 function findRespawnLocation(size,region,mobs){for(let x=16;x<23;x++)for(let y=11;y<24;y++)if(!collidesWithMobs(x,y,size,mobs,null)&&!collidesWithEntities(x,y,size,region.entities))return{x,y};return{x:11,y:9}}
@@ -5794,6 +5819,56 @@ function exportTilemarker(){
     document.getElementById('exportStatus').textContent='Copied to clipboard!';
     document.getElementById('exportStatus').style.color='var(--accent)';
     setTimeout(()=>{document.getElementById('exportStatus').textContent='';document.getElementById('exportStatus').style.color=''},2000);
+  });
+}
+
+function setExportStatus(msg,isAccent=true,ms=2400){
+  let el=document.getElementById('exportStatus');
+  if(!el)return;
+  el.textContent=msg;
+  el.style.color=isAccent?'var(--accent)':'var(--text-dim)';
+  clearTimeout(el._timer);
+  el._timer=setTimeout(()=>{el.textContent='';el.style.color=''},ms);
+}
+
+function getInfernoTrainerExport(){
+  let code=document.getElementById('spawnCode').value;
+  if(!code.trim()){
+    showSpawnCodeError();
+    setExportStatus('Enter a spawn code first');
+    return null;
+  }
+  let built=buildInfernoTrainerUrl(code);
+  if(built.error){
+    setExportStatus(built.error);
+    return null;
+  }
+  let deadPillars=[];
+  let pState=built.parsed.hasPillarHp
+    ?{N:built.parsed.pillarHp.N>0,S:built.parsed.pillarHp.S>0,W:built.parsed.pillarHp.W>0}
+    :pillars;
+  if(!pState.S)deadPillars.push('S');
+  if(!pState.W)deadPillars.push('W');
+  if(!pState.N)deadPillars.push('N');
+  return{...built,deadPillars};
+}
+
+function openInfernoTrainer(){
+  let exp=getInfernoTrainerExport();
+  if(!exp)return;
+  window.open(exp.url,'_blank','noopener,noreferrer');
+  let note=exp.deadPillars.length?` (toggle ${exp.deadPillars.join('/')} pillar off there)`:'';
+  setExportStatus(`Opened Inferno Trainer!${note}`,true,exp.deadPillars.length?3600:2200);
+}
+
+function copyInfernoTrainerUrl(){
+  let exp=getInfernoTrainerExport();
+  if(!exp)return;
+  let note=exp.deadPillars.length?` (toggle ${exp.deadPillars.join('/')} off there)`:'';
+  let onDone=()=>setExportStatus(`Inferno Trainer link copied!${note}`,true,exp.deadPillars.length?3600:2200);
+  navigator.clipboard.writeText(exp.url).then(onDone).catch(()=>{
+    let ta=document.createElement('textarea');ta.value=exp.url;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);
+    onDone();
   });
 }
 
