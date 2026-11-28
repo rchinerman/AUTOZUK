@@ -944,6 +944,10 @@ function buildWaveStartTilemarkers(res){
       if(s.setupPos){
         addTag(s.setupPos.x,s.setupPos.y,'#FF38D9A9',`S${s.stepNum} ${s.setupIsLure?'Lure':'Align'}`,null);
       }
+      if(s.action==='lure'){
+        addTag(s.x,s.y,'#FF38D9A9',`S${s.stepNum} Lure`,null);
+        continue;
+      }
       let isStart=(s.stepNum===1);
       let color=isStart?'#FF51B4BA':'#FFFFB74D';
       let tag=isStart?'Start':(s.walkOnly?`S${s.stepNum} (Walk)`:null);
@@ -3222,6 +3226,7 @@ function wsPlanSolve(startResult,region){
                 peek.setupPath=setupEv.movePath;
                 peek.setupPrayer=setupEv.recommendedPrayer;
                 peek.setupIsLure=isLure;
+                if(isLure)peek.setupEv=setupEv;
                 scoredMoves.push(peek);
               }
             }
@@ -3270,13 +3275,36 @@ function wsPlanSolve(startResult,region){
             }
           }
           let stepFrom=mv.setupPos||{x:cur.x,y:cur.y};
-          let flickGuide=wsBuildFlickGuide(mv.seeing,stepFrom,{x:mv.x,y:mv.y},mv.walkOnly,mv.setupPos||null);
+          let flickGuide=wsBuildFlickGuide(mv.seeing,stepFrom,{x:mv.x,y:mv.y},mv.walkOnly,mv.setupIsLure?null:(mv.setupPos||null));
+          let preSteps=baseSteps;
+          if(mv.setupIsLure&&mv.setupEv){
+            let sev=mv.setupEv;
+            let lureDisplayDanger=Math.max(0,(sev.runRisk||0)+(sev.seeingCount>0?5:0));
+            let lureStep={
+              stepNum:baseSteps.length+1,
+              action:'lure',
+              x:sev.x,y:sev.y,fromX:cur.x,fromY:cur.y,
+              moveTicks:sev.moveTicks,movePath:sev.movePath,
+              runRisk:sev.runRisk,runExposureStyles:sev.runExposureStyles,
+              killTarget:null,killTicks:0,dugDuringKill:false,
+              score:lureDisplayDanger,stepDanger:lureDisplayDanger,
+              tier:'good',verdict:'LURE MOBS',recommendedPrayer:sev.recommendedPrayer,
+              seeingCount:sev.seeingCount,trappedCount:sev.trappedCount,
+              seeing:sev.seeing,trapped:sev.trapped,
+              snapshotMobs:sev.snapshotMobs,settledTick:sev.settledTick,
+              breakdown:[{label:`Lure mobs into Bowfa range while camping ${sev.recommendedPrayer==='none'?'safespot':sev.recommendedPrayer}`,delta:lureDisplayDanger}],
+              warnings:[]
+            };
+            preSteps=[...baseSteps,lureStep];
+          }
           let stepObj={
-            stepNum:baseSteps.length+1,
+            stepNum:preSteps.length+1,
             action:'move-kill',
             x:mv.x,y:mv.y,fromX:stepFrom.x,fromY:stepFrom.y,
-            setupPos:mv.setupPos||null,setupPath:mv.setupPath||[],
-            setupPrayer:mv.setupPrayer||'none',setupIsLure:!!mv.setupIsLure,
+            setupPos:mv.setupIsLure?null:(mv.setupPos||null),
+            setupPath:mv.setupIsLure?[]:(mv.setupPath||[]),
+            setupPrayer:mv.setupIsLure?'none':(mv.setupPrayer||'none'),
+            setupIsLure:false,
             walkOnly:!!mv.walkOnly,
             moveTicks:mv.moveTicks,movePath:mv.movePath,
             runRisk:mv.runRisk,runExposureStyles:mv.runExposureStyles,
@@ -3291,7 +3319,7 @@ function wsPlanSolve(startResult,region){
             snapshotMobs:mv.snapshotMobs,settledTick:mv.settledTick,
             breakdown:mvBd,warnings:mvWarns
           };
-          let newSteps=[...baseSteps,stepObj];
+          let newSteps=[...preSteps,stepObj];
           let newPeak=Math.max(basePeak,mvStepDanger);
           let newFollowup=baseFollowup+mvStepDanger;
           let newTicks=br.totalTicks+mv.moveTicks+adv.killTicks;
@@ -3595,9 +3623,9 @@ function wsBuildWatchFrames(res,parsed,region){
     let kt=cur.killTarget;
     let killCap=kt
       ?`Step ${cur.stepNum}: Kill ${WAVE_START_MOB_NAMES[kt.type]}${kt.freeSafespot?' (free)':kt.trappedTarget?' (trapped)':''} (~${cur.killTicks}t)${cur.dugDuringKill?' · ⚠ DIG':''}`
-      :`Step ${cur.stepNum}: Hold (${cur.x},${cur.y})`;
+      :(cur.action==='lure'?`Step ${cur.stepNum}: Lure complete at (${cur.x},${cur.y}) — mobs dragged closer`:`Step ${cur.stepNum}: Hold (${cur.x},${cur.y})`);
     pushFrame({
-      stepIdx:i,stepNum:cur.stepNum,relTick:stepTick,phase:'kill',
+      stepIdx:i,stepNum:cur.stepNum,relTick:stepTick,phase:kt?'kill':(cur.action==='lure'?'lure':'hold'),
       player:{x:cur.x,y:cur.y},
       mobs:cur.snapshotMobs.map(m=>({id:m.id,type:m.type,letter:m.letter,color:m.color,size:m.size,x:m.x,y:m.y,hasLOS:m.hasLOS})),
       castPos:null,isCastTick:false,
@@ -6722,6 +6750,8 @@ function showWaveStartDetail(x,y){
         let tc=isDarkColor(s.killTarget.color)?'#fff':'#000';
         let tag=s.killTarget.freeSafespot?' (free)':(s.killTarget.trappedTarget?' (trapped)':'');
         actionLabel=`<span class="mob-col-badge" style="background:${s.killTarget.color};color:${tc};width:16px;height:14px;font-size:8px">${s.killTarget.letter}</span> Kill ${WAVE_START_MOB_NAMES[s.killTarget.type]}${tag}`;
+      }else if(s.action==='lure'){
+        actionLabel=`<span class="mob-col-badge" style="background:#38d9a9;color:#000;width:16px;height:14px;font-size:8px">L</span> Lure mobs closer`;
       }else{
         actionLabel=s.seeingCount===0?'Hold safespot':'Reposition (out of range)';
       }
