@@ -358,6 +358,11 @@ const tmStack = buildWaveStartTilemarkers({x:18, y:5, plan: nPlan});
 assert(tmStack.some(m => m.label.includes('Align')),
   'buildWaveStartTilemarkers includes behind-pillar Align tilemarker when setupPos is used');
 
+// 25. Freeze start targeting top stationary tile is not crowded out by 1t moves (regression: OY4OM2B6X5OR1Y3)
+const oy4Wave = solveWaveStart('OY4OM2B6X5OR1Y3', {S:true,W:true,N:true}, {withLookahead:true, checkNibFreeze:true});
+assert(oy4Wave.freezeStarts.length > 0 && oy4Wave.freezeStarts[0].x === 20 && oy4Wave.freezeStarts[0].y === 5 && oy4Wave.freezeStarts[0].plan.combinedScore <= 20,
+  'OY4OM2B6X5OR1Y3 finds Magic Tile freeze -> (20,5) matching best stationary solve (solve=' + (oy4Wave.freezeStarts[0] && oy4Wave.freezeStarts[0].plan.combinedScore) + ')');
+
 globalThis.__tests = tests;
 `;
 

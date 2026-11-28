@@ -2230,7 +2230,12 @@ function solveWaveStart(spawnCode,pillarConfig,options){
   let checkNibFreeze=!!(options&&options.checkNibFreeze);
   let freezeStarts=[];
   if(checkNibFreeze&&initialMobs.length>0){
-    freezeStarts=wsFindNibFreezeStarts(parsed,region,{includeAll,withLookahead,freezeLookaheadLimit:(options&&options.freezeLookaheadLimit)||3});
+    let preferredSettleTiles=ranked.slice(0,6).map(r=>({x:r.x,y:r.y}));
+    freezeStarts=wsFindNibFreezeStarts(parsed,region,{
+      includeAll,withLookahead,
+      freezeLookaheadLimit:(options&&options.freezeLookaheadLimit)||3,
+      preferredSettleTiles
+    });
   }
   return{
     results,ranked,
@@ -2443,7 +2448,7 @@ function wsFindNibFreezeStarts(parsed,region,options){
   let safeStarts=[];
   for(let ct of safeCasts){
     for(let st of candidates){
-      if(chebyshev(ct.x,ct.y,st.x,st.y)>4)continue;
+      if(chebyshev(ct.x,ct.y,st.x,st.y)>5)continue;
       let ev=wsSimulateFreezeStart(parsed,ct,st,region);
       if(ev.castSafe&&ev.runSafe)safeStarts.push(ev);
     }
@@ -2456,20 +2461,36 @@ function wsFindNibFreezeStarts(parsed,region,options){
     return wsCompareResults(a,b);
   });
 
-  let picked=[],seenSig=new Set();
-  for(let ev of safeStarts){
+  // Select up to planBudget diverse settle-tile candidates before running full lookahead:
+  // 1) Always prioritize freeze starts that land on the top stationary start tiles (e.g. (17,5)->(20,5))
+  // 2) Fill remaining slots with distinct settle tiles so redundant cast tiles don't crowd out better settles
+  let planBudget=withLookahead?Math.max(limit*2,6):limit;
+  let picked=[],seenSettle=new Set(),seenSig=new Set();
+  function tryPick(ev){
+    if(!ev)return false;
+    let settleKey=`${ev.x},${ev.y}`;
     let sig=`${wsBoardSignature(ev,region)}|${ev.castPrayer}`;
-    if(seenSig.has(sig))continue;
+    if(seenSettle.has(settleKey)||seenSig.has(sig))return false;
+    seenSettle.add(settleKey);
     seenSig.add(sig);
-    if(withLookahead){
-      ev.plan=wsPlanSolve(ev,region);
-    }
     picked.push(ev);
-    if(picked.length>=limit)break;
+    return true;
+  }
+  let preferred=(options&&options.preferredSettleTiles)||[];
+  for(let pref of preferred){
+    if(picked.length>=planBudget)break;
+    let bestForPref=safeStarts.find(ev=>ev.x===pref.x&&ev.y===pref.y);
+    if(bestForPref)tryPick(bestForPref);
+  }
+  for(let ev of safeStarts){
+    if(picked.length>=planBudget)break;
+    tryPick(ev);
   }
   if(withLookahead){
+    for(let ev of picked)ev.plan=wsPlanSolve(ev,region);
     picked.sort(wsComparePlannedResults);
   }
+  picked=picked.slice(0,limit);
   for(let i=0;i<picked.length;i++)picked[i].freezeRank=i+1;
   return picked;
 }
