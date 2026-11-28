@@ -942,7 +942,7 @@ function buildWaveStartTilemarkers(res){
   if(steps){
     for(let s of steps){
       if(s.setupPos){
-        addTag(s.setupPos.x,s.setupPos.y,'#FF38D9A9',`S${s.stepNum} Align`,null);
+        addTag(s.setupPos.x,s.setupPos.y,'#FF38D9A9',`S${s.stepNum} ${s.setupIsLure?'Lure':'Align'}`,null);
       }
       let isStart=(s.stepNum===1);
       let color=isStart?'#FF51B4BA':'#FFFFB74D';
@@ -3159,12 +3159,22 @@ function wsPlanSolve(startResult,region){
         }
         let candidates=wsGetFollowUpTiles({x:cur.x,y:cur.y},cur.snapshotMobs,region);
         let safeMoves=[],fallbackMoves=[],safeSetupTiles=[];
+        let curSafeCamp=(cur.recommendedPrayer==='none'||cur.recommendedPrayer==='mage'||cur.recommendedPrayer==='range'||cur.recommendedPrayer==='melee');
         for(let tile of candidates){
           let distFromCur=chebyshev(cur.x,cur.y,tile.x,tile.y);
           let moved=wsSimulateMoveAndSettle(cur.snapshotMobs,{x:cur.x,y:cur.y},tile,region,false);
-          // Collect nearby safe (0-seeing) alignment tiles behind the current pillar in case we need a stack off-tick
-          if(cur.seeingCount===0&&distFromCur<=3&&moved.seeingCount===0&&moved.runSafe){
-            safeSetupTiles.push(moved);
+          // Collect nearby safe behind-pillar alignment tiles (0 seeing) AND safe 1-prayer lure tiles
+          // that drag an out-of-range/trapped mob closer before returning/stepping to attack!
+          let movedSafeCamp=(moved.recommendedPrayer==='none'||moved.recommendedPrayer==='mage'||moved.recommendedPrayer==='range'||moved.recommendedPrayer==='melee')&&!moved.seeing.some(m=>m.secondaryMelee);
+          if(curSafeCamp&&distFromCur<=3&&moved.runSafe&&movedSafeCamp){
+            if(moved.seeingCount===0){
+              safeSetupTiles.push(moved);
+            }else if((!target||moved.score<=35)&&moved.snapshotMobs.some(m=>{
+              let orig=cur.snapshotMobs.find(o=>o.id===m.id);
+              return orig&&(orig.x!==m.x||orig.y!==m.y);
+            })){
+              safeSetupTiles.push(moved);
+            }
           }
           // If a local step-out (>1 tile away) ended up same-ticked while running, also check walking (1t/tile)
           if(distFromCur>=2&&distFromCur<=3&&moved.sameTickConflict){
@@ -3184,13 +3194,13 @@ function wsPlanSolve(startResult,region){
           if(a.moveTicks!==b.moveTicks)return a.moveTicks-b.moveTicks;
           return wsCompareResults(a,b);
         });
-        // Behind-pillar stack alignment: if safespotted and best direct step-out is still a tough stack (>=40),
-        // check safely aligning on another tile behind the same pillar first (e.g. middle tile drag off-tick on N/S/W pillar!)
-        if(cur.seeingCount===0&&safeSetupTiles.length>0&&(!scoredMoves.length||scoredMoves[0].stepDanger>=36)){
-          safeSetupTiles.sort((a,b)=>chebyshev(cur.x,cur.y,a.x,a.y)-chebyshev(cur.x,cur.y,b.x,b.y));
+        // Behind-pillar stack alignment & safe 1-prayer mob lure (e.g. step (19,5)->(20,5) to drag far Mager into Bowfa range, then return to (19,5)!)
+        if(curSafeCamp&&safeSetupTiles.length>0&&(!scoredMoves.length||scoredMoves[0].stepDanger>=36)){
+          safeSetupTiles.sort((a,b)=>(a.seeingCount-b.seeingCount)||chebyshev(cur.x,cur.y,a.x,a.y)-chebyshev(cur.x,cur.y,b.x,b.y));
           let triedSetups=safeSetupTiles.slice(0,12);
           for(let setupEv of triedSetups){
             let bl=region.blocked;
+            let isLure=(setupEv.seeingCount>0);
             for(let dy=-3;dy<=3;dy++){
               for(let dx=-3;dx<=3;dx++){
                 let tx=setupEv.x+dx,ty=setupEv.y+dy;
@@ -3203,12 +3213,15 @@ function wsPlanSolve(startResult,region){
                   let wPeek=wsSimulateMoveAndSettle(setupEv.snapshotMobs,{x:setupEv.x,y:setupEv.y},{x:tx,y:ty},region,true);
                   if(wPeek.stepDanger<peek.stepDanger)peek=wPeek;
                 }
+                if(isLure&&!peek.runSafe)continue;
                 let hasTarget=peek.hittableSeeingCount>0||(peek.seeingCount===0&&peek.hittableTrappedCount>0);
                 if(!hasTarget)continue;
                 // Tiny +1 preference so direct moves win on exact ties
                 peek.stepDanger+=1;
                 peek.setupPos={x:setupEv.x,y:setupEv.y};
                 peek.setupPath=setupEv.movePath;
+                peek.setupPrayer=setupEv.recommendedPrayer;
+                peek.setupIsLure=isLure;
                 scoredMoves.push(peek);
               }
             }
@@ -3263,6 +3276,7 @@ function wsPlanSolve(startResult,region){
             action:'move-kill',
             x:mv.x,y:mv.y,fromX:stepFrom.x,fromY:stepFrom.y,
             setupPos:mv.setupPos||null,setupPath:mv.setupPath||[],
+            setupPrayer:mv.setupPrayer||'none',setupIsLure:!!mv.setupIsLure,
             walkOnly:!!mv.walkOnly,
             moveTicks:mv.moveTicks,movePath:mv.movePath,
             runRisk:mv.runRisk,runExposureStyles:mv.runExposureStyles,
@@ -3508,6 +3522,8 @@ function wsBuildWatchFrames(res,parsed,region){
       if(cur.setupPos&&cur.setupPath&&cur.setupPath.length>1){
         let sSteps=wsComputePlayerPath(p.x,p.y,cur.setupPos.x,cur.setupPos.y,region);
         let sCur=0;
+        let sPray=cur.setupPrayer||'none';
+        let sVerb=cur.setupIsLure?'Lure mobs from':'Align safely behind pillar to';
         for(let st=1;st<=10&&sCur<sSteps.length;st++){
           let s1=sSteps[sCur++];
           if(s1){p.x=s1.x;p.y=s1.y}
@@ -3519,8 +3535,23 @@ function wsBuildWatchFrames(res,parsed,region){
             player:{x:p.x,y:p.y},
             mobs:snapMobsList(simMobs,p),
             castPos:null,isCastTick:false,movePath:cur.movePath||[],setupPath:cur.setupPath||[],
-            killTarget:null,prayer:'none',
-            caption:`Step ${cur.stepNum}: Align safely behind pillar to (${cur.setupPos.x},${cur.setupPos.y})`
+            killTarget:null,prayer:sPray,
+            caption:`Step ${cur.stepNum}: ${sVerb} (${cur.setupPos.x},${cur.setupPos.y})`
+          });
+        }
+        // Animate mobs finishing their drag/settle while you wait on the lure/setup tile
+        for(let dt=1;dt<=10;dt++){
+          let movedAny=false;
+          for(let m of simMobs)if(wsMoveMobStep(m,p,region,simMobs))movedAny=true;
+          if(!movedAny)break;
+          stepTick++;
+          pushFrame({
+            stepIdx:i,stepNum:cur.stepNum,relTick:stepTick,phase:'setup',
+            player:{x:p.x,y:p.y},
+            mobs:snapMobsList(simMobs,p),
+            castPos:null,isCastTick:false,movePath:cur.movePath||[],setupPath:cur.setupPath||[],
+            killTarget:null,prayer:sPray,
+            caption:`Step ${cur.stepNum}: Wait on (${cur.setupPos.x},${cur.setupPos.y}) while mobs drag closer`
           });
         }
       }
@@ -6701,7 +6732,8 @@ function showWaveStartDetail(x,y){
         moveSub=`Start (${s.x},${s.y})`;
       }else if(s.setupPos){
         let dir=wsDirectionText(s.setupPos.x,s.setupPos.y,s.x,s.y);
-        moveSub=`Align (${s.setupPos.x},${s.setupPos.y}) → ${s.walkOnly?'Walk':'Run'} ${dir}`;
+        let prefix=s.setupIsLure?`Lure (${s.setupPos.x},${s.setupPos.y})`:`Align (${s.setupPos.x},${s.setupPos.y})`;
+        moveSub=`${prefix} → ${s.walkOnly?'Walk':'Run'} ${dir}`;
       }else if(s.moveTicks>0){
         let dir=wsDirectionText(s.fromX,s.fromY,s.x,s.y);
         moveSub=`${s.walkOnly?'Walk':'Run'} ${dir} → (${s.x},${s.y}) · ${s.moveTicks}t${s.runRisk>0?` (+${s.runRisk} run)`:''}`;

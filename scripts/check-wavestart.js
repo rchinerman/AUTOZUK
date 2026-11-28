@@ -363,6 +363,12 @@ const oy4Wave = solveWaveStart('OY4OM2B6X5OR1Y3', {S:true,W:true,N:true}, {withL
 assert(oy4Wave.freezeStarts.length > 0 && oy4Wave.freezeStarts[0].x === 20 && oy4Wave.freezeStarts[0].y === 5 && oy4Wave.freezeStarts[0].plan.combinedScore <= 20,
   'OY4OM2B6X5OR1Y3 finds Magic Tile freeze -> (20,5) matching best stationary solve (solve=' + (oy4Wave.freezeStarts[0] && oy4Wave.freezeStarts[0].plan.combinedScore) + ')');
 
+// 26. Safe 1-prayer mob lure & return (regression: OX2M4Y3Y1OR5OB6 @(19,5) drags out-of-range Mager via (20,5) -> (19,5))
+const lureTile = wsSimulateTile(parseSpawnCode('OX2M4Y3Y1OR5OB6'), {x:19, y:5}, fullRegion);
+const lurePlan = wsPlanSolve(lureTile, fullRegion);
+assert(lurePlan.solved && lurePlan.steps[1] && lurePlan.steps[1].setupPos && lurePlan.steps[1].setupIsLure === true && lurePlan.steps[1].killTarget.type === 'mager' && lurePlan.steps[1].seeingCount === 1,
+  'OX2M4Y3Y1OR5OB6 @(19,5) lures far Mager via (' + (lurePlan.steps[1] && lurePlan.steps[1].setupPos && lurePlan.steps[1].setupPos.x + ',' + lurePlan.steps[1].setupPos.y) + ') -> (' + (lurePlan.steps[1] && lurePlan.steps[1].x + ',' + lurePlan.steps[1].y) + ') for 1v1 Mager kill (peak=' + lurePlan.peakStepScore + ')');
+
 globalThis.__tests = tests;
 `;
 
