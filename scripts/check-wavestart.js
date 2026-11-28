@@ -342,6 +342,12 @@ const spPath = wsComputePlayerPath(19, 22, 12, 25, fullRegion);
 assert(spPath.length === 7 && Math.ceil(spPath.length / 2) === 4,
   'wsComputePlayerPath routes (19,22)->(12,25) around South pillar in 7 tiles / 4t run (got ' + spPath.length + ' tiles)');
 
+// 23. Active Mager revive risk: OB4OX5B3R1OM2O @(18,5) kills Mager 1v1 on Step 3 instead of giving Mager 6 revive rolls while killing Ranger
+const ob4_185 = wsSimulateTile(parseSpawnCode('OB4OX5B3R1OM2O'), {x:18, y:5}, fullRegion);
+const ob4Plan = wsPlanSolve(ob4_185, fullRegion);
+assert(ob4Plan.solved && ob4Plan.steps[2] && ob4Plan.steps[2].killTarget.type === 'mager' && ob4Plan.steps[2].seeingCount === 1,
+  'OB4OX5B3R1OM2O @(18,5) kills Mager 1v1 on Step 3 (avoiding mid-flick revives)');
+
 globalThis.__tests = tests;
 `;
 

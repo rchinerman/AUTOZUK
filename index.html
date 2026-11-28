@@ -1559,6 +1559,7 @@ const DEFAULT_WAVE_START_WEIGHTS={
   extraBlobSameTick:4,
   extraBlobOnly:16,
   trappedMagerRespawn:{ranger:4,meleer:3,bat:4,blob:3},
+  magerRespawnRisk:46,
   trappedMeleerDigWithMager:18,
   trappedMeleerDigWithRanger:5,
   blobPlusFixedBase:{bat:44,meleer:56,ranger:60,mager:64},
@@ -2839,6 +2840,15 @@ function wsAdvanceAfterKill(stepEval,target,region){
   return{done:false,killTicks,dugMeleers,digConflictPenalty,nextEval};
 }
 
+function wsCalcMagerRespawnPenalty(stepEval,target,killTicks,deadNonMagerCount){
+  if(!deadNonMagerCount||!target||target.type==='mager')return{pen:0,pct:0};
+  if(!stepEval.seeing||!stepEval.seeing.some(m=>m.type==='mager'))return{pen:0,pct:0};
+  let extraAttacks=killTicks/4;
+  let prob=1-Math.pow(0.9,extraAttacks);
+  let scale=WAVE_START_WEIGHTS.magerRespawnRisk??46;
+  return{pen:Math.round(prob*scale),pct:Math.round(prob*100)};
+}
+
 function wsCompareBranches(a,b){
   if(a.peakStepScore!==b.peakStepScore)return a.peakStepScore-b.peakStepScore;
   if(a.followupSum!==b.followupSum)return a.followupSum-b.followupSum;
@@ -2867,6 +2877,7 @@ function wsPlanSolve(startResult,region){
     followupSum:0,
     totalTicks:startResult.settledTick,
     totalMoves:0,
+    deadNonMagerCount:0,
     hasDigEvent:false,
     done:startMobs.length===0
   };
@@ -2891,13 +2902,20 @@ function wsPlanSolve(startResult,region){
         let splitBlobWithBat=(candTarget.type==='blob'&&cur.seeing.some(m=>m.type==='bat'&&m.inBowfaRange));
         let splitPen=splitBlobWithBat?12:0;
         let digPen=adv.digConflictPenalty||0;
-        let extraPen=splitPen+digPen;
+        let revInfo=wsCalcMagerRespawnPenalty(cur,candTarget,adv.killTicks,br.deadNonMagerCount||0);
+        let revPen=revInfo.pen;
+        let extraPen=splitPen+digPen+revPen;
         let stepDangerVal=cur.stepDanger+extraPen;
         let stepBd=cur.breakdown;
+        let stepWarns=cur.warnings;
         if(extraPen>0){
           stepBd=[...(cur.breakdown||[])];
           if(splitPen>0)stepBd.push({label:'Splitting Blob while Bat is alive spawns Bloblets',delta:splitPen});
           if(digPen>0)stepBd.push({label:'Meleer digs mid-kill into active seeing threat(s)',delta:digPen});
+          if(revPen>0){
+            stepBd.push({label:`Seeing Mager ~${revInfo.pct}% respawn chance while killing ${WAVE_START_MOB_NAMES[candTarget.type]}`,delta:revPen});
+            stepWarns=[...(cur.warnings||[]),`Mager has ~${revInfo.pct}% chance to resurrect a dead mob during this ${adv.killTicks}t kill`];
+          }
         }
         let stepObj={
           stepNum:br.steps.length+1,
@@ -2925,7 +2943,7 @@ function wsPlanSolve(startResult,region){
           snapshotMobs:cur.snapshotMobs,
           settledTick:cur.settledTick,
           breakdown:stepBd,
-          warnings:cur.warnings
+          warnings:stepWarns
         };
         let newSteps=[...br.steps,stepObj];
         let newPeak=Math.max(br.peakStepScore,stepDangerVal);
@@ -2940,6 +2958,7 @@ function wsPlanSolve(startResult,region){
           followupSum:newFollowup,
           totalTicks:newTicks,
           totalMoves:newMoves,
+          deadNonMagerCount:(br.deadNonMagerCount||0)+(candTarget.type!=='mager'?1:0),
           hasDigEvent:newDig,
           done:adv.done
         };
@@ -3014,6 +3033,7 @@ function wsPlanSolve(startResult,region){
               followupSum:newFollowup,
               totalTicks:newTicks,
               totalMoves:br.totalMoves,
+              deadNonMagerCount:(br.deadNonMagerCount||0)+(kt.type!=='mager'?1:0),
               hasDigEvent:newDig,
               done:adv.done
             };
@@ -3131,8 +3151,19 @@ function wsPlanSolve(startResult,region){
             }
           }
           let digPen=adv.digConflictPenalty||0;
-          let mvStepDanger=mv.stepDanger+digPen;
-          let mvBd=digPen>0?[...(mv.breakdown||[]),{label:'Meleer digs mid-kill into active seeing threat(s)',delta:digPen}]:mv.breakdown;
+          let revInfo=wsCalcMagerRespawnPenalty(mv,kt,adv.killTicks,br.deadNonMagerCount||0);
+          let revPen=revInfo.pen;
+          let mvStepDanger=mv.stepDanger+digPen+revPen;
+          let mvBd=mv.breakdown;
+          let mvWarns=mv.warnings;
+          if(digPen>0||revPen>0){
+            mvBd=[...(mv.breakdown||[])];
+            if(digPen>0)mvBd.push({label:'Meleer digs mid-kill into active seeing threat(s)',delta:digPen});
+            if(revPen>0){
+              mvBd.push({label:`Seeing Mager ~${revInfo.pct}% respawn chance while killing ${WAVE_START_MOB_NAMES[kt.type]}`,delta:revPen});
+              mvWarns=[...(mv.warnings||[]),`Mager has ~${revInfo.pct}% chance to resurrect a dead mob during this ${adv.killTicks}t kill`];
+            }
+          }
           let stepFrom=mv.setupPos||{x:cur.x,y:cur.y};
           let flickGuide=wsBuildFlickGuide(mv.seeing,stepFrom,{x:mv.x,y:mv.y},mv.walkOnly,mv.setupPos||null);
           let stepObj={
@@ -3152,7 +3183,7 @@ function wsPlanSolve(startResult,region){
             seeingCount:mv.seeingCount,trappedCount:mv.trappedCount,
             seeing:mv.seeing,trapped:mv.trapped,
             snapshotMobs:mv.snapshotMobs,settledTick:mv.settledTick,
-            breakdown:mvBd,warnings:mv.warnings
+            breakdown:mvBd,warnings:mvWarns
           };
           let newSteps=[...baseSteps,stepObj];
           let newPeak=Math.max(basePeak,mvStepDanger);
@@ -3167,6 +3198,7 @@ function wsPlanSolve(startResult,region){
             followupSum:newFollowup,
             totalTicks:newTicks,
             totalMoves:newMoves,
+            deadNonMagerCount:(br.deadNonMagerCount||0)+(kt.type!=='mager'?1:0),
             hasDigEvent:newDig,
             done:adv.done
           };
@@ -7052,6 +7084,7 @@ const WS_WEIGHT_GROUPS=[
       {path:['singleBase','meleer'],label:'1 Meleer (camp Melee)'},
       {path:['singleBase','ranger'],label:'1 Ranger (camp Range)'},
       {path:['trappedMagerRespawn','ranger'],label:'Trapped Mager respawn risk'},
+      {path:['magerRespawnRisk'],label:'Active Mager revive risk (scale)'},
       {path:['trappedMeleerDigWithMager'],label:'Meleer dig risk vs Mager'}
     ]
   },
