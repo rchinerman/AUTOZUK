@@ -357,7 +357,9 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
           <span id="wsCanvasLabel">Snapshot:</span>
           <button type="button" class="btn btn-secondary active-view" id="wsBtnSettled" onclick="setWaveStartView('settled')">SETTLED</button>
           <button type="button" class="btn btn-secondary" id="wsBtnInitial" onclick="setWaveStartView('initial')">INITIAL</button>
-          <button type="button" class="btn btn-secondary" onclick="watchWaveStartMovement()" title="Animate mobs walking to settled positions">▶ WATCH</button>
+          <button type="button" class="btn btn-secondary" id="wsBtnWatch" onclick="watchWaveStartMovement()" title="Animate mobs walking to settled positions">▶ WATCH</button>
+          <button type="button" class="btn btn-secondary" id="wsBtnReplay" style="display:none" onclick="watchWaveStartMovement()" title="Replay wave-start movement">↻ REPLAY</button>
+          <button type="button" class="btn btn-primary" id="wsBtnBackToPlan" style="display:none" onclick="exitWaveStartWatch()" title="Return to Solve Plan & snapshot">← BACK TO PLAN</button>
         </div>
         <button class="btn btn-secondary" id="compassBtn" onclick="toggleCompass()" style="margin-left:auto;padding:4px 8px;font-size:11px;font-weight:800;letter-spacing:1px;min-width:28px" title="Camera facing direction">S</button>
       </div>
@@ -371,7 +373,13 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
     <div class="right-panel">
       <!-- Phase 1 tick grid -->
       <div id="phase1Panel" class="tickgrid-section" style="flex:1;display:flex;flex-direction:column;min-height:0">
-        <div class="section-header">Tick Grid<span class="count" id="tickGridCount">0 hits</span></div>
+        <div class="section-header">
+          <span>Tick Grid</span>
+          <div style="display:flex;align-items:center;gap:8px">
+            <button type="button" class="btn btn-primary" id="wsHeaderBackBtn" style="display:none;padding:3px 8px;font-size:9px;letter-spacing:.6px" onclick="exitWaveStartWatch()">← BACK TO PLAN</button>
+            <span class="count" id="tickGridCount">0 hits</span>
+          </div>
+        </div>
         <div class="tickgrid-wrapper" id="tickGridWrapper">
           <table class="tickgrid-table" id="tickGridTable">
             <thead id="tickGridHead"><tr><th class="tick-col">T</th></tr></thead>
@@ -4187,7 +4195,7 @@ function ensureTickGridView(){if(!document.getElementById('detailPanel').classLi
 function stepTick(){if(practiceState.open)closePracticeMode(true);let r=ensureSim();if(!r)return;ensureTickGridView();if(r==='created')return;simulateTick()}
 function togglePlay(){if(practiceState.open)closePracticeMode(true);let r=ensureSim();if(!r)return;ensureTickGridView();if(playing)stopPlay();else{playing=true;document.getElementById('btnPlay').textContent='⏸ PAUSE';document.getElementById('btnPlay').classList.remove('btn-primary');document.getElementById('btnPlay').classList.add('btn-secondary');startPlay()}}
 function startPlay(){let speed=parseInt(document.getElementById('speedSlider').value),interval=Math.max(16,Math.floor(1000/speed));playInterval=setInterval(()=>{if(!sim){stopPlay();return}simulateTick();if(sim.stationaryMode&&waveStartWatchStopTick!==null&&sim.tick>=waveStartWatchStopTick){waveStartWatchStopTick=null;stopPlay();setStatus(`Wave settled at tick ${sim.tick}.`,'info');return}if(sim.mobs.every(m=>m.dead)){stopPlay();setStatus(`All mobs dead at tick ${sim.tick}!`,'info')}},interval)}
-function stopPlay(){playing=false;waveStartWatchStopTick=null;if(playInterval)clearInterval(playInterval);playInterval=null;document.getElementById('btnPlay').textContent='▶ PLAY';document.getElementById('btnPlay').classList.add('btn-primary');document.getElementById('btnPlay').classList.remove('btn-secondary')}
+function stopPlay(){playing=false;waveStartWatchStopTick=null;if(playInterval)clearInterval(playInterval);playInterval=null;document.getElementById('btnPlay').textContent='▶ PLAY';document.getElementById('btnPlay').classList.add('btn-primary');document.getElementById('btnPlay').classList.remove('btn-secondary');if(appMode==='wavestart')updateWaveStartCanvasBar()}
 function runTicks(n){if(!ensureSim())return;stopPlay();for(let i=0;i<n;i++){simulateTick();if(sim.mobs.every(m=>m.dead)){setStatus(`All mobs dead at tick ${sim.tick}!`,'info');break}}}
 document.getElementById('speedSlider').addEventListener('input',function(){document.getElementById('speedLabel').textContent=`${this.value} t/s`;if(playing){clearInterval(playInterval);startPlay()}});
 document.getElementById('spawnCode').addEventListener('input',function(){
@@ -4680,23 +4688,64 @@ function drawWaveStartSnapshot(res){
   ctx.restore();
 }
 
+function exitWaveStartWatch(){
+  waveStartWatchStopTick=null;
+  stopPlay();
+  if(sim){
+    sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
+    tickGridUserScrolled=false;eventListUserScrolled=false;
+    document.getElementById('tickGridHead').innerHTML='<tr><th class="tick-col">T</th></tr>';
+    document.getElementById('tickGridBody').innerHTML='';
+    document.getElementById('tickGridCount').textContent='0 hits';
+    document.getElementById('eventCount').textContent='0 events';
+    document.getElementById('eventListBody').innerHTML='<div style="padding:8px;text-align:center;color:var(--text-dim);font-size:10px">Load a wave to see events</div>';
+    document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';
+    syncStatusBox();
+  }
+  let active=getActiveWaveStartResult();
+  if(active){
+    playerPlacement={x:active.x,y:active.y};
+    showWaveStartDetail(active.x,active.y);
+  }
+  render();
+}
+
 function updateWaveStartCanvasBar(){
   let bar=document.getElementById('wsCanvasBar');
+  let headerBack=document.getElementById('wsHeaderBackBtn');
   if(!bar)return;
-  let active=appMode==='wavestart'&&!sim?getActiveWaveStartResult():null;
+  let active=appMode==='wavestart'?getActiveWaveStartResult():null;
+  let detailHidden=document.getElementById('detailPanel')?.classList.contains('detail-hidden');
+  if(headerBack)headerBack.style.display=(active&&detailHidden)?'':'none';
   if(!active){bar.classList.remove('show');return}
   bar.classList.add('show');
-  let step=getActiveWaveStartStep(active);
+  let watching=!!sim;
+  let btnSettled=document.getElementById('wsBtnSettled');
+  let btnInitial=document.getElementById('wsBtnInitial');
+  let btnWatch=document.getElementById('wsBtnWatch');
+  let btnReplay=document.getElementById('wsBtnReplay');
+  let btnBack=document.getElementById('wsBtnBackToPlan');
+  if(btnSettled)btnSettled.style.display=watching?'none':'';
+  if(btnInitial)btnInitial.style.display=watching?'none':'';
+  if(btnWatch)btnWatch.style.display=watching?'none':'';
+  if(btnReplay)btnReplay.style.display=watching?'':'none';
+  if(btnBack)btnBack.style.display=(watching||detailHidden)?'':'none';
   let lbl=document.getElementById('wsCanvasLabel');
   if(lbl){
-    if(step&&active.plan&&active.plan.steps.length>1){
-      lbl.textContent=`Step ${step.stepNum}/${active.plan.steps.length} (${step.x},${step.y}):`;
+    if(watching){
+      let rel=Math.max(0,sim.tick-15);
+      lbl.textContent=`Watching (${active.x},${active.y}) · T+${rel}${playing?'':' (paused)'}:`;
     }else{
-      lbl.textContent=`(${active.x},${active.y}) settled T+${active.settledTick}:`;
+      let step=getActiveWaveStartStep(active);
+      if(step&&active.plan&&active.plan.steps.length>1){
+        lbl.textContent=`Step ${step.stepNum}/${active.plan.steps.length} (${step.x},${step.y}):`;
+      }else{
+        lbl.textContent=`(${active.x},${active.y}) settled T+${active.settledTick}:`;
+      }
     }
   }
-  document.getElementById('wsBtnSettled')?.classList.toggle('active-view',waveStartView==='settled');
-  document.getElementById('wsBtnInitial')?.classList.toggle('active-view',waveStartView==='initial');
+  btnSettled?.classList.toggle('active-view',waveStartView==='settled');
+  btnInitial?.classList.toggle('active-view',waveStartView==='initial');
 }
 
 function setWaveStartView(view){
@@ -4836,6 +4885,12 @@ function initializeModeTabs(){
   // Sync tab selection if browser Find-in-Page matches hidden="until-found" panel
   document.getElementById('panel-autozuk')?.addEventListener('beforematch',()=>setAppMode('autozuk'));
   document.getElementById('panel-wavestart')?.addEventListener('beforematch',()=>setAppMode('wavestart'));
+  // Escape returns from Watch playback to the Wave Start Solve Plan
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&appMode==='wavestart'&&sim&&!document.getElementById('gearModal')?.classList.contains('open')&&getActiveWaveStartResult()){
+      exitWaveStartWatch();
+    }
+  });
 }
 
 function runWaveStartFinder(){
