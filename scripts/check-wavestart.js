@@ -382,6 +382,28 @@ const x5Step3 = x5Wave.best && x5Wave.best.plan && x5Wave.best.plan.steps[2];
 assert(x5Step3 && x5Step3.killTarget && x5Step3.killTarget.type === 'mager' && x5Step3.seeing.filter(m => m.type === 'blob').length === 1,
   'X5B1R4OOOOM3B2 Step 3 (' + (x5Step3 && x5Step3.x + ',' + x5Step3.y) + ') kills Mager against only 1 Blob without pulling 2nd Blob (peak=' + (x5Wave.best && x5Wave.best.plan.peakStepScore) + ')');
 
+// 28. Clean 1-tick off-tick Mager + Ranger + Blob stacks recognized as 1t-alt (both R+B+M and B-front+R+M), while 2t off-tick / Melee+Blob stay HEAVY MULTI
+const sMRB_1t = scoreWaveStartResult(
+  [mob('mager','magic',4,22,5,1), mob('ranger','range',4,22,2,2), mob('blob','blob',3,20,2,1)], [], {x:18,y:5}, fullRegion
+);
+const sMRB_2t = scoreWaveStartResult(
+  [mob('mager','magic',4,22,5,1), mob('ranger','range',4,22,2,3), mob('blob','blob',3,20,2,1)], [], {x:18,y:5}, fullRegion
+);
+assert(sMRB_1t.verdict === '1T ALT STACK' && sMRB_1t.recommendedPrayer === 'alt' && sMRB_1t.score === 66 && sMRB_1t.score < sMRB_2t.score,
+  '1t off-tick M+R+Blob (' + sMRB_1t.score + ', ' + sMRB_1t.verdict + ') beats un-alternatable 2t off-tick M+R+Blob (' + sMRB_2t.score + ', ' + sMRB_2t.verdict + ')');
+const rbmStack = wsEvaluateSnapshot(
+  [hlCreateMob('ranger',18,11,1), hlCreateMob('blob',18,14,2), hlCreateMob('mager',18,18,3)], {x:18,y:5,size:1}, fullRegion, 0, null
+);
+const rbmPlan = wsPlanSolve(rbmStack, fullRegion);
+assert(rbmPlan.steps[1] && rbmPlan.steps[1].verdict === '1T ALT STACK' && rbmPlan.steps[1].flickGuide && rbmPlan.steps[1].flickGuide.type === 'blob-alt' && rbmPlan.steps[1].flickGuide.label === '1t Alternate (M+R + Blob)',
+  'N-pillar R+B+M stack solves with clean 1t Alternate (M+R + Blob) guide (peak=' + rbmPlan.peakStepScore + ')');
+const brmStack = wsEvaluateSnapshot(
+  [hlCreateMob('blob',18,11,1), hlCreateMob('ranger',18,14,2), hlCreateMob('mager',18,18,3)], {x:18,y:5,size:1}, fullRegion, 0, null
+);
+const brmPlan = wsPlanSolve(brmStack, fullRegion);
+assert(brmPlan.steps[1] && brmPlan.steps[1].verdict === '1T ALT STACK' && brmPlan.steps[1].flickGuide && brmPlan.steps[1].flickGuide.type === 'blob-alt',
+  'N-pillar B(front)+R+M stack solves with 1-north-2-west 1t Alternate (M+R + Blob) guide (peak=' + brmPlan.peakStepScore + ')');
+
 globalThis.__tests = tests;
 `;
 

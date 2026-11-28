@@ -1848,6 +1848,23 @@ function wsMoveMobStep(mob,player,region,mobs){
   return mob.x!==prevX||mob.y!==prevY;
 }
 
+function wsCheckClean1tAltStack(nonBlobs,fixedStyles){
+  if(fixedStyles.size!==2||!fixedStyles.has('magic')||!fixedStyles.has('range'))return false;
+  let mageParity=null,rangeParity=null;
+  for(let m of nonBlobs){
+    if(m.atkSpeed!==4)return false;
+    let p=(((m.firstSightTick??1)%2)+2)%2;
+    if(m.style==='magic'){
+      if(mageParity===null)mageParity=p;
+      else if(mageParity!==p)return false;
+    }else if(m.style==='range'){
+      if(rangeParity===null)rangeParity=p;
+      else if(rangeParity!==p)return false;
+    }else return false;
+  }
+  return mageParity!==null&&rangeParity!==null&&mageParity!==rangeParity;
+}
+
 function scoreWaveStartResult(seeing,trapped,playerPos,region){
   let W=WAVE_START_WEIGHTS;
   let breakdown=[],warnings=[];
@@ -2028,13 +2045,25 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
       recommendedPrayer='danger';
     }
     if(blobs.length>0){
-      let blobAdd=(W.blobOnMultiStyle??38)+sameTickExtraBlobs*(W.extraBlobSameTick??4)+offTickExtraBlobs*W.extraBlobPenalty;
-      score+=blobAdd;
-      breakdown.push({label:`+${blobs.length} Blob${blobs.length>1?'s':''} on top of multi-style flick`,delta:blobAdd});
-      warnings.push('Blob on top of multi-style flick forces heavy multi-prayer flicking');
-      tier='bad';
-      if(!hasSameTick4t)verdict='HEAVY MULTI';
-      recommendedPrayer='danger';
+      let clean1tAlt=(fixedStyles.size===2&&!hasSameTick4t&&wsCheckClean1tAltStack(nonBlobs,fixedStyles));
+      if(clean1tAlt){
+        let basePair=W.conflictPairOffTick['mager+ranger']||40;
+        let targetBase=Math.max((W.blobPlusFixedBase.mager??64)+2,basePair+24);
+        let blobAdd=Math.max(4,targetBase-basePair)+(blobs.length-1)*(W.extraBlobSameTick??4);
+        score+=blobAdd;
+        breakdown.push({label:`+${blobs.length} Blob${blobs.length>1?'s':''} (1t off-tick M+R — clean 1t alt blocks all)`,delta:blobAdd});
+        tier='warn';
+        verdict='1T ALT STACK';
+        recommendedPrayer='alt';
+      }else{
+        let blobAdd=(W.blobOnMultiStyle??38)+sameTickExtraBlobs*(W.extraBlobSameTick??4)+offTickExtraBlobs*W.extraBlobPenalty;
+        score+=blobAdd;
+        breakdown.push({label:`+${blobs.length} Blob${blobs.length>1?'s':''} on top of multi-style flick`,delta:blobAdd});
+        warnings.push('Blob on top of multi-style flick forces heavy multi-prayer flicking');
+        tier='bad';
+        if(!hasSameTick4t)verdict='HEAVY MULTI';
+        recommendedPrayer='danger';
+      }
     }
   }
 
@@ -2647,6 +2676,22 @@ function wsBuildFlickGuide(seeing,fromPos,toPos,walkOnly,setupPos){
     };
   }
 
+  // Case 2b: Clean 1-tick off-tick Mager + Ranger + Blob(s) — 1-tick alternating blocks all 3!
+  let fixedStyleSet=new Set(nonBlobs.map(m=>m.style));
+  if(reps.length===2&&blobs.length>0&&wsCheckClean1tAltStack(nonBlobs,fixedStyleSet)){
+    reps.sort((a,b)=>(a.firstSightTick??99)-(b.firstSightTick??99));
+    let a=reps[0],b=reps[1];
+    let p1=prayFor(a.style),p2=prayFor(b.style);
+    let t1=a.firstSightTick??1,t2=b.firstSightTick??1;
+    return{
+      type:'blob-alt',gap:1,walkOnly:!!walkOnly,setupPos:setupPos||null,
+      fromPos,toPos,directionText:dirText,moveVerb:verb,
+      firstPrayer:p1,sequence:[p1,p2,p1,p2],hitSlots:[0,1,2,3],
+      label:'1t Alternate (M+R + Blob)',
+      hint:`1-tick off-tick M+R + Blob! Pray ${prayName(p1)} on step-out (T+${t1}), swap to ${prayName(p2)} next tick (T+${t2}), and keep 1-tick alternating ${prayName(p1)} ↔ ${prayName(p2)} to block all 3.`
+    };
+  }
+
   // Case 3: 3+ styles / heavy multi
   reps.sort((a,b)=>(a.firstSightTick??99)-(b.firstSightTick??99));
   let p1=prayFor(reps[0].style);
@@ -3196,8 +3241,8 @@ function wsPlanSolve(startResult,region){
               safeSetupTiles.push(moved);
             }
           }
-          // If a local step-out (>1 tile away) ended up same-ticked while running, also check walking (1t/tile)
-          if(distFromCur>=2&&distFromCur<=3&&moved.sameTickConflict){
+          // If a local step-out (>1 tile away) ended up same-ticked or un-alternatable while running, also check walking (1t/tile)
+          if(distFromCur>=2&&distFromCur<=3&&(moved.sameTickConflict||moved.verdict==='HEAVY MULTI')){
             let walked=wsSimulateMoveAndSettle(cur.snapshotMobs,{x:cur.x,y:cur.y},tile,region,true);
             if(walked.stepDanger<moved.stepDanger)moved=walked;
           }
@@ -3229,7 +3274,7 @@ function wsPlanSolve(startResult,region){
                 if(bl[(tx<<6)|ty])continue;
                 if(setupEv.snapshotMobs.some(m=>collisionMath(m.x,m.y,m.size,tx,ty,1)))continue;
                 let peek=wsSimulateMoveAndSettle(setupEv.snapshotMobs,{x:setupEv.x,y:setupEv.y},{x:tx,y:ty},region,false);
-                if(peek.sameTickConflict&&Math.max(Math.abs(dx),Math.abs(dy))>=2){
+                if((peek.sameTickConflict||peek.verdict==='HEAVY MULTI')&&Math.max(Math.abs(dx),Math.abs(dy))>=2){
                   let wPeek=wsSimulateMoveAndSettle(setupEv.snapshotMobs,{x:setupEv.x,y:setupEv.y},{x:tx,y:ty},region,true);
                   if(wPeek.stepDanger<peek.stepDanger)peek=wPeek;
                 }
