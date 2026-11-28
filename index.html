@@ -228,6 +228,22 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
 .ws-canvas-pill.show{display:flex}
 .ws-canvas-pill .btn{padding:3px 7px;font-size:9px;letter-spacing:.5px}
 .ws-canvas-pill .btn.active-view{background:var(--accent);color:#fff}
+.ws-plan-list{display:flex;flex-direction:column;gap:4px;margin-top:4px}
+.ws-plan-step{display:flex;align-items:center;gap:6px;padding:6px 7px;background:var(--bg);border:1px solid var(--panel-border);border-radius:6px;cursor:pointer;text-align:left;width:100%;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text);transition:border-color .12s,background .12s}
+.ws-plan-step:hover{border-color:var(--accent-dim);background:#ffffff06}
+.ws-plan-step.active{border-color:var(--accent);background:#ff6b2b14}
+.ws-plan-num{font-weight:800;color:var(--accent);min-width:20px;font-size:10px}
+.ws-plan-pray{width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.ws-plan-pray img{width:17px;height:17px;image-rendering:pixelated}
+.ws-plan-body{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.ws-plan-main{display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.ws-plan-sub{font-size:8.5px;color:var(--text-dim)}
+.ws-plan-score{margin-left:auto;font-weight:800;font-size:10px;text-align:right;flex-shrink:0}
+.ws-dig-tag{padding:1px 4px;border-radius:3px;background:#ff443330;color:#ff7766;border:1px solid #ff443366;font-size:7.5px;font-weight:800;letter-spacing:.5px}
+.ws-step-nav{display:flex;gap:4px;align-items:center}
+.ws-step-nav button{padding:2px 6px;font-size:9px;background:var(--bg);border:1px solid var(--panel-border);color:var(--text);border-radius:4px;cursor:pointer;font-family:'JetBrains Mono',monospace}
+.ws-step-nav button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.ws-step-nav button:disabled{opacity:.35;cursor:default}
 </style>
 </head>
 <body>
@@ -320,6 +336,10 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
           <label class="ws-option-row">
             <input type="checkbox" id="wsPillarOnly" checked>
             <span>Sensible pillar tiles only</span>
+          </label>
+          <label class="ws-option-row">
+            <input type="checkbox" id="wsPlanSolve" checked>
+            <span>Plan multi-step solve (top tiles)</span>
           </label>
           <button class="btn btn-primary" style="width:100%;margin-top:6px;padding:12px;font-size:12px;letter-spacing:1.6px" id="btnWaveStart" onclick="runWaveStartFinder()">FIND START TILES</button>
           <div style="display:flex;gap:4px;margin-top:4px">
@@ -1841,6 +1861,8 @@ function solveWaveStart(spawnCode,pillarConfig,options){
   let parsed=parseSpawnCode(spawnCode);
   if(parsed.error)return{error:parsed.error};
   let includeAll=!!(options&&options.includeAll);
+  let withLookahead=!!(options&&options.withLookahead);
+  let lookaheadLimit=(options&&options.lookaheadLimit)||12;
   let resolvedPillars=effectivePillarConfig(parsed,pillarConfig);
   let region=createRegion(resolvedPillars);
   let initialMobs=wsBuildInitialMobs(parsed);
@@ -1852,13 +1874,532 @@ function solveWaveStart(spawnCode,pillarConfig,options){
     ranked.push(res);
   }
   ranked.sort(wsCompareResults);
+  let plannedCount=0;
+  if(withLookahead&&ranked.length>0&&initialMobs.length>0){
+    // Select top distinct settled setups across all pillar zones so one pillar's copies don't crowd out others
+    let toPlan=[],seenSig=new Set(),seenKey=new Set();
+    // Always include raw top 4 tiles
+    for(let i=0;i<Math.min(4,ranked.length);i++){
+      let r=ranked[i],k=`${r.x},${r.y}`;
+      seenKey.add(k);
+      seenSig.add(wsBoardSignature(r,region));
+      toPlan.push(r);
+    }
+    for(let r of ranked){
+      if(toPlan.length>=lookaheadLimit)break;
+      let k=`${r.x},${r.y}`;
+      if(seenKey.has(k))continue;
+      let sig=wsBoardSignature(r,region);
+      if(seenSig.has(sig))continue;
+      seenSig.add(sig);
+      seenKey.add(k);
+      toPlan.push(r);
+    }
+    for(let r of toPlan){
+      r.plan=wsPlanSolve(r,region);
+      plannedCount++;
+    }
+    // Re-rank: planned tiles sorted by full solve combinedScore, followed by remaining unplanned tiles
+    let planned=toPlan.slice().sort(wsComparePlannedResults);
+    let unplanned=ranked.filter(r=>!r.plan);
+    ranked=[...planned,...unplanned];
+  }
   for(let i=0;i<ranked.length;i++)ranked[i].rank=i+1;
   return{
     results,ranked,
     best:ranked[0]||null,
     evaluatedCount:tiles.length,
+    plannedCount,
+    withLookahead,
     resolvedPillars
   };
+}
+
+// =====================================================
+// WAVE START MULTI-STEP BOWFA SOLVE LOOKAHEAD
+// =====================================================
+const BOWFA_TTK={bat:8,blob:14,meleer:18,ranger:24,mager:44};
+const WS_MELEER_DIG_TICKS=42;
+
+function wsNearestPillarKey(x,y,pillars){
+  if(!pillars||!pillars.length)return 'none';
+  let bestKey='none',bestD=99;
+  for(let p of pillars){
+    let cx=Math.max(p.x,Math.min(p.x+p.size-1,x));
+    let cy=Math.max(p.y-p.size+1,Math.min(p.y,y));
+    let d=chebyshev(x,y,cx,cy);
+    if(d<bestD){bestD=d;bestKey=p.key}
+  }
+  return bestKey;
+}
+
+function wsBoardSignature(res,region){
+  let pKey=wsNearestPillarKey(res.x,res.y,region.pillars);
+  let mobsSig=res.snapshotMobs.slice().sort((a,b)=>a.id-b.id)
+    .map(m=>`${m.type}:${m.x},${m.y}:${m.hasLOS?1:0}:${m.inBowfaRange?1:0}`).join('|');
+  return `${pKey}#${mobsSig}`;
+}
+
+function wsCloneMobsForPhase(snapMobs){
+  return snapMobs.map(m=>{
+    let d=MOB_DEFS[m.type];
+    return{
+      id:m.id,type:m.type,size:d.size,range:d.range,style:d.style,atkSpeed:d.atkSpeed,
+      x:m.x,y:m.y,startX:m.x,startY:m.y,
+      digProgress:m.digProgress||0,
+      hasLOS:false,hadLOS:false,firstSightTick:null,
+      dead:false,dying:-1
+    };
+  });
+}
+
+function wsPlaceDugMeleer(mob,player,region,mobs){
+  let s=mob.size;
+  let candidates=[
+    {x:player.x-s+1,y:player.y+s-1},
+    {x:player.x,y:player.y},
+    {x:player.x-s+1,y:player.y},
+    {x:player.x,y:player.y+s-1},
+    {x:player.x-s,y:player.y},
+    {x:player.x+1,y:player.y},
+    {x:player.x,y:player.y+s},
+    {x:player.x,y:player.y-1}
+  ];
+  for(let c of candidates){
+    if(c.x<ARENA_X_MIN||c.x+s-1>ARENA_X_MAX||c.y-s+1<ARENA_Y_MIN||c.y>ARENA_Y_MAX)continue;
+    if(!collidesWithEntities(c.x,c.y,s,region.entities)&&!collidesWithMobs(c.x,c.y,s,mobs,mob,true)){
+      mob.x=c.x;mob.y=c.y;mob.digProgress=0;return true;
+    }
+  }
+  // Fallback ignoring mob overlap (matches OSRS dig forcing onto valid non-pillar tile)
+  for(let c of candidates){
+    if(c.x<ARENA_X_MIN||c.x+s-1>ARENA_X_MAX||c.y-s+1<ARENA_Y_MIN||c.y>ARENA_Y_MAX)continue;
+    if(!collidesWithEntities(c.x,c.y,s,region.entities)){
+      mob.x=c.x;mob.y=c.y;mob.digProgress=0;return true;
+    }
+  }
+  mob.digProgress=0;
+  return false;
+}
+
+function wsEvaluateSnapshot(mobs,player,region,settledTick,moveMeta){
+  let seeing=[],trapped=[],snapshotMobs=[];
+  for(let m of mobs){
+    let hasLOS=mobHasLOS(region,m,player);
+    let dist=distToMob(player.x,player.y,m);
+    let inBowfaRange=playerHasLOS(region,player.x,player.y,m,WAVE_START_BOWFA_RANGE);
+    let secondaryMelee=hasLOS&&canUseSecondaryMelee(m,player);
+    let snap={
+      id:m.id,type:m.type,letter:MOB_DEFS[m.type].letter,color:MOB_DEFS[m.type].color,
+      size:m.size,style:m.style,atkSpeed:m.atkSpeed,
+      x:m.x,y:m.y,startX:m.startX,startY:m.startY,
+      digProgress:hasLOS?0:(m.digProgress||0),
+      hasLOS,firstSightTick:m.firstSightTick,dist,inBowfaRange,secondaryMelee
+    };
+    snapshotMobs.push(snap);
+    if(hasLOS)seeing.push(snap);else trapped.push(snap);
+  }
+  const typeOrder={mager:0,ranger:1,meleer:2,blob:3,bat:4};
+  seeing.sort((a,b)=>(a.firstSightTick??99)-(b.firstSightTick??99)||(typeOrder[a.type]??9)-(typeOrder[b.type]??9));
+  trapped.sort((a,b)=>(typeOrder[a.type]??9)-(typeOrder[b.type]??9));
+  let evalRes=scoreWaveStartResult(seeing,trapped,player,region);
+  let runRisk=moveMeta?moveMeta.runRisk:0;
+  return{
+    x:player.x,y:player.y,
+    settledTick,
+    seeingCount:seeing.length,
+    trappedCount:trapped.length,
+    seeing,trapped,snapshotMobs,
+    score:evalRes.score,
+    runRisk,
+    stepDanger:evalRes.score+runRisk,
+    tier:evalRes.tier,
+    verdict:evalRes.verdict,
+    recommendedPrayer:evalRes.recommendedPrayer,
+    sameTickConflict:evalRes.sameTickConflict,
+    distinctStyleCount:evalRes.distinctStyleCount,
+    earliestSightTick:evalRes.earliestSightTick,
+    hittableSeeingCount:evalRes.hittableSeeingCount,
+    hittableTrappedCount:evalRes.hittableTrappedCount,
+    minPillarDist:evalRes.minPillarDist,
+    breakdown:evalRes.breakdown,
+    warnings:evalRes.warnings,
+    moveTicks:moveMeta?moveMeta.moveTicks:0,
+    movePath:moveMeta?moveMeta.movePath:[],
+    runExposureStyles:moveMeta?moveMeta.runExposureStyles:[]
+  };
+}
+
+function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region){
+  let mobs=wsCloneMobsForPhase(mobsInput);
+  let player={x:fromPos.x,y:fromPos.y,size:1};
+  let arrived=(player.x===toPos.x&&player.y===toPos.y);
+  let moveTicks=0,idleTicks=0,tick=0;
+  let movePath=[{x:player.x,y:player.y}];
+  let runStyles=new Set(),runBlob=false,runSameTickConflict=false;
+  let maxSimTicks=38;
+
+  for(let t=1;t<=maxSimTicks;t++){
+    tick=t;
+    let movedAny=false;
+    for(let mob of mobs){
+      if(wsMoveMobStep(mob,player,region,mobs))movedAny=true;
+    }
+    if(!arrived){
+      // Track exposure while running
+      let tickFixedStyles=new Set();
+      for(let mob of mobs){
+        mob.hasLOS=mobHasLOS(region,mob,player);
+        if(mob.hasLOS){
+          if(mob.type==='blob')runBlob=true;
+          else{runStyles.add(mob.style);tickFixedStyles.add(mob.style)}
+        }else if(mob.type==='meleer'){
+          mob.digProgress=(mob.digProgress||0)+1;
+        }
+      }
+      if(tickFixedStyles.size>=2)runSameTickConflict=true;
+      // Player runs up to 2 tiles/tick
+      moveTicks++;
+      let s1=osrsWalkStep(player.x,player.y,toPos.x,toPos.y,region);
+      if(!s1){arrived=true}
+      else{
+        player.x=s1.x;player.y=s1.y;movePath.push({x:player.x,y:player.y});
+        if(player.x===toPos.x&&player.y===toPos.y){arrived=true}
+        else{
+          let s2=osrsWalkStep(player.x,player.y,toPos.x,toPos.y,region);
+          if(s2){player.x=s2.x;player.y=s2.y;movePath.push({x:player.x,y:player.y})}
+          if(player.x===toPos.x&&player.y===toPos.y)arrived=true;
+        }
+      }
+      if(arrived){
+        // Record initial LOS upon arrival
+        for(let mob of mobs){
+          mob.hasLOS=mobHasLOS(region,mob,player);
+          if(mob.hasLOS&&mob.firstSightTick===null)mob.firstSightTick=1;
+        }
+      }
+    }else{
+      let relT=Math.max(1,t-moveTicks);
+      for(let mob of mobs){
+        mob.hasLOS=mobHasLOS(region,mob,player);
+        if(mob.hasLOS&&mob.firstSightTick===null)mob.firstSightTick=relT;
+        else if(!mob.hasLOS&&mob.type==='meleer')mob.digProgress=(mob.digProgress||0)+1;
+      }
+      if(!movedAny){
+        idleTicks++;
+        if(idleTicks>=2)break;
+      }else{
+        idleTicks=0;
+      }
+    }
+  }
+  let settledTick=Math.max(0,tick-idleTicks);
+  let runRisk=0;
+  if(moveTicks>0){
+    if(runSameTickConflict)runRisk+=16;
+    else if(runStyles.size>=2)runRisk+=8;
+    if(runBlob&&moveTicks>=2)runRisk+=5;
+    if(moveTicks>2)runRisk+=(moveTicks-2)*2;
+  }
+  let runExposureStyles=[...runStyles];
+  if(runBlob)runExposureStyles.push('blob');
+  return wsEvaluateSnapshot(mobs,player,region,settledTick,{moveTicks,movePath,runRisk,runExposureStyles});
+}
+
+function wsPickKillTarget(stepEval){
+  const killPriority={bat:1,meleer:2,blob:3,ranger:4,mager:5};
+  let hittableSeeing=stepEval.seeing.filter(m=>m.inBowfaRange);
+  if(hittableSeeing.length>0){
+    hittableSeeing.sort((a,b)=>(killPriority[a.type]||9)-(killPriority[b.type]||9));
+    return hittableSeeing[0];
+  }
+  if(stepEval.seeing.length===0){
+    let hittableTrapped=stepEval.trapped.filter(m=>m.inBowfaRange);
+    if(hittableTrapped.length>0){
+      const freePriority={meleer:1,bat:2,blob:3,ranger:4,mager:5};
+      hittableTrapped.sort((a,b)=>(freePriority[a.type]||9)-(freePriority[b.type]||9));
+      return hittableTrapped[0];
+    }
+  }
+  return null;
+}
+
+function wsGetFollowUpTiles(fromPos,aliveMobs,region){
+  let bl=region.blocked,tiles=[],seen=new Set();
+  function addTile(x,y){
+    if(x<ARENA_X_MIN||x>ARENA_X_MAX||y<ARENA_Y_MIN||y>ARENA_Y_MAX)return;
+    let key=(x<<6)|y;
+    if(seen.has(key)||bl[key])return;
+    if(x===fromPos.x&&y===fromPos.y)return;
+    for(let m of aliveMobs){if(collisionMath(m.x,m.y,m.size,x,y,1))return}
+    seen.add(key);
+    tiles.push({x,y});
+  }
+  // 1. Local peek/reposition tiles within Chebyshev distance 3 (pillar corners, opposite side of same pillar)
+  for(let dy=-3;dy<=3;dy++){
+    for(let dx=-3;dx<=3;dx++){
+      addTile(fromPos.x+dx,fromPos.y+dy);
+    }
+  }
+  // 2. Key anchor tiles around all active pillars (for pillar-to-pillar splits when needed)
+  for(let p of region.pillars){
+    let x0=p.x,x1=p.x+p.size-1,xm=p.x+1;
+    let y0=p.y-p.size+1,y1=p.y,ym=p.y-1;
+    let anchors=[
+      [x0,y0-1],[xm,y0-1],[x1,y0-1],[x0,y0-2],[x1,y0-2],
+      [x0,y1+1],[xm,y1+1],[x1,y1+1],[x0,y1+2],[x1,y1+2],
+      [x0-1,y0],[x0-1,ym],[x0-1,y1],
+      [x1+1,y0],[x1+1,ym],[x1+1,y1]
+    ];
+    for(let [ax,ay] of anchors)addTile(ax,ay);
+  }
+  return tiles;
+}
+
+function wsAdvanceAfterKill(stepEval,target,region){
+  let killTicks=BOWFA_TTK[target.type]||20;
+  let remaining=stepEval.snapshotMobs.filter(m=>m.id!==target.id).map(m=>({...m}));
+  let dugMeleers=[];
+  let player={x:stepEval.x,y:stepEval.y,size:1};
+  // Advance dig progress for trapped meleers during this kill
+  let tempMobs=wsCloneMobsForPhase(remaining);
+  for(let m of tempMobs){
+    if(m.type==='meleer'&&!mobHasLOS(region,m,player)){
+      m.digProgress=(m.digProgress||0)+killTicks;
+      if(m.digProgress>=WS_MELEER_DIG_TICKS){
+        wsPlaceDugMeleer(m,player,region,tempMobs);
+        dugMeleers.push(m.id);
+      }
+    }
+  }
+  if(tempMobs.length===0){
+    return{done:true,killTicks,dugMeleers,nextEval:null};
+  }
+  // Re-settle remaining mobs on the same tile (catches unblocked mobs + dug meleer)
+  let nextEval=wsSimulateMoveAndSettle(tempMobs,player,player,region);
+  return{done:false,killTicks,dugMeleers,nextEval};
+}
+
+function wsCompareBranches(a,b){
+  if(a.peakStepScore!==b.peakStepScore)return a.peakStepScore-b.peakStepScore;
+  if(a.followupSum!==b.followupSum)return a.followupSum-b.followupSum;
+  if(a.totalMoves!==b.totalMoves)return a.totalMoves-b.totalMoves;
+  return a.totalTicks-b.totalTicks;
+}
+
+function wsPlanSolve(startResult,region){
+  let startMobs=startResult.snapshotMobs.map(m=>({
+    ...m,
+    digProgress:(m.type==='meleer'&&!m.hasLOS)?startResult.settledTick:0
+  }));
+  let startStepEval={
+    ...startResult,
+    snapshotMobs:startMobs,
+    runRisk:0,
+    stepDanger:startResult.score,
+    moveTicks:0,
+    movePath:[],
+    runExposureStyles:[]
+  };
+  let initialBranch={
+    evalState:startStepEval,
+    steps:[],
+    peakStepScore:startResult.score,
+    followupSum:0,
+    totalTicks:startResult.settledTick,
+    totalMoves:0,
+    hasDigEvent:false,
+    done:startMobs.length===0
+  };
+  let beam=[initialBranch];
+  let finished=[];
+  const BEAM_WIDTH=2;
+  const MAX_STEPS=9;
+
+  for(let iter=0;iter<MAX_STEPS&&beam.length>0;iter++){
+    let nextBeam=[];
+    for(let br of beam){
+      if(br.done){finished.push(br);continue}
+      let cur=br.evalState;
+      let target=wsPickKillTarget(cur);
+      let isFirst=(br.steps.length===0);
+
+      // Option A: Kill reachable target from current tile
+      if(target){
+        let adv=wsAdvanceAfterKill(cur,target,region);
+        let stepObj={
+          stepNum:br.steps.length+1,
+          action:isFirst?'start-kill':(cur.moveTicks>0?'move-kill':'stay-kill'),
+          x:cur.x,y:cur.y,
+          fromX:cur.movePath.length?cur.movePath[0].x:cur.x,
+          fromY:cur.movePath.length?cur.movePath[0].y:cur.y,
+          moveTicks:cur.moveTicks,
+          movePath:cur.movePath,
+          runRisk:cur.runRisk,
+          runExposureStyles:cur.runExposureStyles,
+          killTarget:{id:target.id,type:target.type,letter:target.letter,color:target.color,x:target.x,y:target.y,freeSafespot:cur.seeingCount===0},
+          killTicks:adv.killTicks,
+          dugDuringKill:adv.dugMeleers.length>0,
+          score:cur.score,
+          stepDanger:cur.stepDanger,
+          tier:cur.tier,
+          verdict:cur.verdict,
+          recommendedPrayer:cur.recommendedPrayer,
+          seeingCount:cur.seeingCount,
+          trappedCount:cur.trappedCount,
+          seeing:cur.seeing,
+          trapped:cur.trapped,
+          snapshotMobs:cur.snapshotMobs,
+          settledTick:cur.settledTick,
+          breakdown:cur.breakdown,
+          warnings:cur.warnings
+        };
+        let newSteps=[...br.steps,stepObj];
+        let newPeak=Math.max(br.peakStepScore,cur.stepDanger);
+        let newFollowup=br.followupSum+(isFirst?0:cur.stepDanger);
+        let newTicks=br.totalTicks+cur.moveTicks+adv.killTicks;
+        let newMoves=br.totalMoves+(cur.moveTicks>0?1:0);
+        let newDig=br.hasDigEvent||adv.dugMeleers.length>0;
+        let branchOut={
+          evalState:adv.nextEval,
+          steps:newSteps,
+          peakStepScore:newPeak,
+          followupSum:newFollowup,
+          totalTicks:newTicks,
+          totalMoves:newMoves,
+          hasDigEvent:newDig,
+          done:adv.done
+        };
+        if(adv.done)finished.push(branchOut);
+        else nextBeam.push(branchOut);
+      }
+
+      // Option B: Need to move (either no hittable target here, OR current tile is dangerous > 28 after re-settle)
+      if(!target||(!isFirst&&cur.score>28)){
+        let baseSteps=br.steps;
+        let basePeak=br.peakStepScore;
+        let baseFollowup=br.followupSum;
+        if(isFirst&&!target){
+          // Record the initial hold/safespot tile as Step 1 before moving
+          let holdStep={
+            stepNum:1,
+            action:'start-hold',
+            x:cur.x,y:cur.y,fromX:cur.x,fromY:cur.y,
+            moveTicks:0,movePath:[],runRisk:0,runExposureStyles:[],
+            killTarget:null,killTicks:0,dugDuringKill:false,
+            score:cur.score,stepDanger:cur.stepDanger,
+            tier:cur.tier,verdict:cur.verdict,recommendedPrayer:cur.recommendedPrayer,
+            seeingCount:cur.seeingCount,trappedCount:cur.trappedCount,
+            seeing:cur.seeing,trapped:cur.trapped,
+            snapshotMobs:cur.snapshotMobs,settledTick:cur.settledTick,
+            breakdown:cur.breakdown,warnings:cur.warnings
+          };
+          baseSteps=[holdStep];
+        }
+        let candidates=wsGetFollowUpTiles({x:cur.x,y:cur.y},cur.snapshotMobs,region);
+        let scoredMoves=[];
+        for(let tile of candidates){
+          let moved=wsSimulateMoveAndSettle(cur.snapshotMobs,{x:cur.x,y:cur.y},tile,region);
+          let hasTarget=moved.hittableSeeingCount>0||(moved.seeingCount===0&&moved.hittableTrappedCount>0);
+          if(!hasTarget)continue;
+          scoredMoves.push(moved);
+        }
+        scoredMoves.sort((a,b)=>{
+          if(a.stepDanger!==b.stepDanger)return a.stepDanger-b.stepDanger;
+          if(a.moveTicks!==b.moveTicks)return a.moveTicks-b.moveTicks;
+          return wsCompareResults(a,b);
+        });
+        // Pick up to BEAM_WIDTH distinct follow-up targets/destinations
+        let picked=[],pickedSig=new Set();
+        for(let mv of scoredMoves){
+          if(picked.length>=BEAM_WIDTH)break;
+          let kt=wsPickKillTarget(mv);
+          let sig=`${kt?kt.id:-1}:${mv.seeingCount}:${mv.score}:${wsNearestPillarKey(mv.x,mv.y,region.pillars)}`;
+          if(pickedSig.has(sig))continue;
+          pickedSig.add(sig);
+          picked.push(mv);
+        }
+        for(let mv of picked){
+          let kt=wsPickKillTarget(mv);
+          if(!kt)continue;
+          let adv=wsAdvanceAfterKill(mv,kt,region);
+          let stepObj={
+            stepNum:baseSteps.length+1,
+            action:'move-kill',
+            x:mv.x,y:mv.y,fromX:cur.x,fromY:cur.y,
+            moveTicks:mv.moveTicks,movePath:mv.movePath,
+            runRisk:mv.runRisk,runExposureStyles:mv.runExposureStyles,
+            killTarget:{id:kt.id,type:kt.type,letter:kt.letter,color:kt.color,x:kt.x,y:kt.y,freeSafespot:mv.seeingCount===0},
+            killTicks:adv.killTicks,
+            dugDuringKill:adv.dugMeleers.length>0,
+            score:mv.score,stepDanger:mv.stepDanger,
+            tier:mv.tier,verdict:mv.verdict,recommendedPrayer:mv.recommendedPrayer,
+            seeingCount:mv.seeingCount,trappedCount:mv.trappedCount,
+            seeing:mv.seeing,trapped:mv.trapped,
+            snapshotMobs:mv.snapshotMobs,settledTick:mv.settledTick,
+            breakdown:mv.breakdown,warnings:mv.warnings
+          };
+          let newSteps=[...baseSteps,stepObj];
+          let newPeak=Math.max(basePeak,mv.stepDanger);
+          let newFollowup=baseFollowup+mv.stepDanger;
+          let newTicks=br.totalTicks+mv.moveTicks+adv.killTicks;
+          let newMoves=br.totalMoves+1;
+          let newDig=br.hasDigEvent||adv.dugMeleers.length>0;
+          let branchOut={
+            evalState:adv.nextEval,
+            steps:newSteps,
+            peakStepScore:newPeak,
+            followupSum:newFollowup,
+            totalTicks:newTicks,
+            totalMoves:newMoves,
+            hasDigEvent:newDig,
+            done:adv.done
+          };
+          if(adv.done)finished.push(branchOut);
+          else nextBeam.push(branchOut);
+        }
+      }
+    }
+    nextBeam.sort(wsCompareBranches);
+    beam=nextBeam.slice(0,BEAM_WIDTH);
+  }
+
+  let bestBranch=finished.length?finished.sort(wsCompareBranches)[0]:(beam[0]||initialBranch);
+  let solved=bestBranch.done;
+  let startScore=startResult.score;
+  let peakStepScore=Math.max(startScore,bestBranch.peakStepScore);
+  let followupSum=bestBranch.followupSum;
+  // Unsolved fallback penalty if wave couldn't be completed within MAX_STEPS
+  if(!solved){peakStepScore=Math.max(peakStepScore,75);followupSum+=50}
+  let combinedScore=Math.round(0.4*startScore+0.6*peakStepScore+0.08*followupSum);
+  let maxStyles=bestBranch.steps.reduce((mx,s)=>Math.max(mx,s.seeing?new Set(s.seeing.map(m=>m.style)).size:0),startResult.distinctStyleCount||0);
+  let singlePrayerAllWave=solved&&bestBranch.steps.every(s=>s.recommendedPrayer==='none'||s.recommendedPrayer==='mage'||s.recommendedPrayer==='range'||s.recommendedPrayer==='melee');
+
+  return{
+    solved,
+    steps:bestBranch.steps,
+    startScore,
+    peakStepScore,
+    combinedScore,
+    totalTicks:bestBranch.totalTicks,
+    totalMoves:bestBranch.totalMoves,
+    hasDigEvent:bestBranch.hasDigEvent,
+    maxStyles,
+    singlePrayerAllWave
+  };
+}
+
+function wsComparePlannedResults(a,b){
+  if(!b)return -1;
+  if(!a)return 1;
+  let pa=a.plan,pb=b.plan;
+  if(!pa||!pb)return wsCompareResults(a,b);
+  if(pa.solved!==pb.solved)return pa.solved?-1:1;
+  if(pa.combinedScore!==pb.combinedScore)return pa.combinedScore-pb.combinedScore;
+  if(pa.peakStepScore!==pb.peakStepScore)return pa.peakStepScore-pb.peakStepScore;
+  if(a.score!==b.score)return a.score-b.score;
+  if(pa.totalMoves!==pb.totalMoves)return pa.totalMoves-pb.totalMoves;
+  return wsCompareResults(a,b);
 }
 </script>
 <script id="autozuk-worker" type="text/worker-source">
@@ -2376,6 +2917,7 @@ let waveStartMode=false, waveStartHidden=false;
 let waveStartResults={}, waveStartRanked=[];
 let waveStartSelected=null, waveStartAdhocResult=null;
 let waveStartView='settled'; // 'settled' | 'initial'
+let waveStartActiveStep=0; // 0-indexed step into active result's solve plan
 let waveStartWatchStopTick=null;
 const FLOOR_RAW='311d25,2f1c24,301b22,311c24,311c22,301a20,301a1f,311b20,301b20,301b20,301c21,301c21,301c23,301c23,301c23,301c23,2f1c23,2e1b22,301d23,301c22,321e24,2c171d,311b21,311b21,321c23,321c23,311c22,301c21,2f1c23|2e1b23,2e1b23,2e1b22,311c23,311c22,301b21,311b20,311c21,311b20,311c21,311c22,311d23,301d24,311d24,311d24,311d24,321f26,301c23,2d1a20,2d1a20,321d23,301c21,321d23,311c22,311c22,311c22,301c21,301c21,2f1c23|2d1b23,301d25,301e24,301c23,2f1c21,301c21,311d21,311d21,321e23,321e23,331e23,331f24,332025,332026,332026,332026,342229,332127,301e23,311e24,311d23,311e24,311c22,311c22,301c21,301c21,301c21,301c21,2f1c23|2c1b23,2e1d25,2f1e25,2e1c22,2d1b20,301c22,321f23,331e23,352125,352125,362226,372227,362327,372428,372428,362429,342328,332329,342429,352328,301e23,301d23,2c181e,301b21,301b21,301b21,301c21,301c21,301c23|2c1b23,2d1d24,2d1d24,2c1b21,2d1c21,311e24,342125,352226,362327,372426,382529,39262a,39272a,3a272b,39282b,38282b,3b2b2f,322327,332327,332327,36252a,37252a,321e24,342127,301c21,301c21,301c21,301c21,301c21|2f2027,2e1e26,2d1e25,2f1f25,302025,312124,332225,362326,382628,392728,3b2829,3c2a2b,3d2b2b,3d2b2c,3d2b2c,3c2c2d,36282a,1d1014,1a0c14,1c0d14,302024,332327,2e1c21,2f1c21,301d23,311d23,311c22,301c21,301c21|291b22,26181f,281a20,302126,342429,342327,342326,382628,3c2a2b,3d2c2b,3e2d2c,402f2e,41302e,41302e,41302e,3f312f,3e3232,1a0d14,160b14,180b14,38292c,3b2b2e,36262a,362329,321e24,311e24,301d23,2f1c21,2e1b21|1a0d14,170b14,1d1016,2b1d22,34262a,362629,382829,3c2c2c,3f2e2d,402f2d,42312e,433230,443430,443430,443430,433431,403432,170d14,170c14,180c14,3b2d2f,38292c,362529,342429,322025,321e24,301d23,2f1c21,2e1b21|180b14,160b14,1a0c14,302326,36272a,392a2c,372727,3e2e2e,40312e,42332f,443630,463731,483932,493b34,493a32,473a32,453a34,423834,413532,3e3330,3e302f,3b2c2d,38282b,362529,352328,332126,311e24,2f1c21,2e1b21|190b14,180b14,1c0f14,2e2125,362729,3b2c2d,3c2c2b,433330,443430,463730,493a32,4a3c33,4c3e35,4d4035,4d4035,4b3e35,483e35,463c35,443933,423632,413330,3e2f2f,3b2b2c,38272a,362428,342227,321e24,301c22,2f1c21|2f2026,2f2026,302126,38292c,3a2b2c,3d2e2e,3e2e2c,43332f,483932,4a3c33,4d4035,4f4236,514438,524639,524639,514537,4d4337,4b4136,493e35,463a32,443731,413230,3d2d2e,3c2a2c,38262a,362327,332025,311d23,301c22|312128,322329,35252a,39292c,3b2b2c,3f302d,43332f,473831,4b3d34,4e3f34,514437,534739,554a3a,574c3b,574c3b,554b3a,524839,504637,4c4235,4a3d34,473931,433430,41302e,3d2c2c,3b282b,382529,342127,321e24,301d23|2d1c23,312125,362629,382829,3c2c2c,42312e,483732,4a3b33,4d3f35,514336,54483a,584c3b,5a4f3c,5b523e,5b523e,59503c,574d3a,554939,514637,4d4133,4a3c32,473630,42312f,3f2d2d,3c292b,39272b,362228,321f25,301e23|332126,352528,3c2b2e,3c2a2c,402f2e,42312d,483831,4a3a31,504236,544639,584c3b,5c513e,5e5440,5f5740,5f5740,5d553f,5d523d,5a4e3b,554938,514336,4d3e32,493931,44332f,412f2f,3d2a2c,3a272b,362327,332025,311e24|311e24,322024,39272a,3a2829,412f2e,42302c,493932,4c3c32,524437,56493a,5a4e3c,5e533f,605741,635a43,625a42,605841,5f553e,5d513c,584c39,544535,4f3f33,4a3931,46342f,42302f,3d2b2c,3b282b,362327,332025,311f25|362329,362327,3c292c,3b292a,43312f,41312c,4a3933,4c3d33,524437,564a39,5b503d,5e5540,625943,645c44,635d44,625a42,605640,5e513d,594c3a,544636,4f3f33,4a3a31,45342f,42312e,3d2b2c,3b282a,362327,332025,321e25|342125,362327,39272a,3d2b2c,402f2e,433431,483934,4b3e34,53463a,534838,5c5140,5e5541,625943,625a42,645e45,635b44,605542,5d513f,584c3b,534638,4e3f34,493a32,44352f,42312e,3d2c2b,3a282a,362327,332024,321e24|332125,362326,38272a,3c2b2b,3e2e2e,433330,473933,4a3d35,504439,55493c,564c3c,5f5543,5d5440,675e48,615a42,5f5741,5f5442,5c5040,574a3c,524638,4d4035,483b32,44352f,41322f,3d2c2b,3a282a,362327,332024,331e24|322024,352226,382629,3b292a,3e2e2d,42322f,463833,493c34,4f4239,54483c,554b3c,5d5342,5a523f,605744,5d543f,5e5540,5c5140,594d3d,55483a,504337,4c3e35,483932,433430,40312e,3c2b2a,39282a,362327,332024,321e24|322024,342225,372629,3b292a,3d2d2c,41312f,463632,483934,4d3f37,4f4337,564a3d,574c3d,5b5141,544c3a,584f3c,5c5240,584c3c,55493b,514437,4d4035,4a3b34,463730,41322e,3e2f2c,3b292a,392729,362326,322024,321d23|321f23,342125,362527,39282a,3c2b2b,3f2f2e,433431,463833,463830,4d4138,4f4239,4e4437,564c3d,5b5142,574d3e,53493a,53473a,514438,4e4036,4a3c33,473831,43342f,41302d,3e2d2b,3a2829,372627,342225,321f23,301d23|311e23,332024,352326,382628,3a282a,3e2c2d,41312f,433431,483a35,493c34,221514,170b14,1c0f14,4c4136,51463a,53473b,4f4237,4d4035,4a3c33,483931,453630,42322e,3f2e2c,3c2b2a,382628,362427,332024,311d23,301c23|301d21,321f23,342125,362326,382628,3b292a,3e2e2d,41312f,423330,463833,1a0b14,160b14,180b14,50433b,4a3e35,493d34,4a3d34,493b33,473831,443630,43322e,402f2c,3c2b2a,392829,372427,342226,321f23,301c22,2f1c23|2f1c20,311e22,332024,352226,362527,39282a,3c2c2c,3e2e2e,413130,423230,1c0d14,1a0b14,1e1014,483b35,443730,483934,473831,463730,43342f,41322e,402f2c,3d2c2a,392829,372527,362327,332125,311e24,2f1c21,2e1b22|301d21,301d21,311e22,332024,352326,382628,3b292b,3c2b2b,3d2d2e,3e2e2e,413130,423331,433431,433431,433431,423430,42332f,43322e,41302e,3f2e2c,3c2b2a,392829,382527,372427,332024,321e24,301d24,2f1c23,2e1b22|2f1c21,2f1c20,301d21,321f23,332125,362527,38272a,39282a,3b2b2c,3c2c2c,3d2d2e,3f2f2f,403030,3f312f,3f312f,3f302e,402f2d,3f2e2c,3e2d2c,3c2b2a,392829,372627,362326,342226,321e24,311e24,301d24,2f1c23,2e1b22|2e1b22,2e1b21,2f1c21,301d23,321e24,332125,352327,362527,382629,392729,3b292b,3b2b2c,3c2c2d,3c2c2c,3c2c2c,3c2c2c,3c2b2b,3c2a2a,3b2829,392629,372528,352226,332125,321f25,301d23,301d24,301c24,2f1c24,2f1c23|2e1b22,2e1b22,2e1b22,2f1c21,301d23,311e24,322025,322024,352327,362427,372629,382729,382829,38282a,382829,392729,392629,382628,372527,362327,342226,332025,321e24,311e25,2f1c23,2f1c23,2f1c24,2f1c24,2f1c23|2f1c24,2f1c23,2f1c23,2f1c23,301c23,301d23,311d23,311e23,332024,332124,342225,352326,362426,362426,362426,362426,362326,372226,362125,342025,322024,311e24,301d24,301c24,2e1b23,2e1b23,2f1c24,2f1c24,301c24|301c24,2f1c24,2f1c23,2f1c23,2f1c23,301c23,301c22,301d23,311e23,321f23,322023,322124,332123,332123,332123,332123,352125,342024,331f24,321e23,301d23,301c22,2f1c24,2e1b23,2f1c24,2f1c24,2f1c24,2f1c24,2f1c24'.split('|').map(r=>r.split(',').map(c=>'#'+c));
 function drawFlipText(t,x,y){if(facingSouth){ctx.save();ctx.translate(x,y);ctx.scale(-1,-1);ctx.fillText(t,0,0);ctx.restore()}else ctx.fillText(t,x,y)}
@@ -3096,8 +3638,8 @@ function render(){
     drawWaveStartSnapshot(activeWsResult);
   }
 
-  if(!sim&&playerPlacement){let px=(playerPlacement.x-ARENA_X_MIN)*TILE_SIZE,py=(playerPlacement.y-ARENA_Y_MIN)*TILE_SIZE;
-    ctx.fillStyle=showingWsSettled?'#bb88ff':'#bb88ff88';ctx.fillRect(px+1,py+1,TILE_SIZE-2,TILE_SIZE-2);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(8,TILE_SIZE-6)}px JetBrains Mono`;ctx.textAlign='center';ctx.textBaseline='middle';drawFlipText('P',px+TILE_SIZE/2,py+TILE_SIZE/2)}
+  if(!sim&&!showingWsSettled&&playerPlacement){let px=(playerPlacement.x-ARENA_X_MIN)*TILE_SIZE,py=(playerPlacement.y-ARENA_Y_MIN)*TILE_SIZE;
+    ctx.fillStyle='#bb88ff88';ctx.fillRect(px+1,py+1,TILE_SIZE-2,TILE_SIZE-2);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(8,TILE_SIZE-6)}px JetBrains Mono`;ctx.textAlign='center';ctx.textBaseline='middle';drawFlipText('P',px+TILE_SIZE/2,py+TILE_SIZE/2)}
 
   // Draw preview mobs in autozuk mode (when no sim is rendering mobs)
   if(appMode==='autozuk'&&autozukMode&&!sim){
@@ -3903,13 +4445,32 @@ function getActiveWaveStartResult(){
   return null;
 }
 
+function getActiveWaveStartStep(res){
+  if(!res||!res.plan||!res.plan.steps||!res.plan.steps.length)return null;
+  let idx=Math.max(0,Math.min(waveStartActiveStep,res.plan.steps.length-1));
+  return res.plan.steps[idx];
+}
+
+function setWaveStartStep(idx){
+  let active=getActiveWaveStartResult();
+  if(!active||!active.plan||!active.plan.steps.length)return;
+  waveStartActiveStep=Math.max(0,Math.min(idx,active.plan.steps.length-1));
+  waveStartView='settled';
+  showWaveStartDetail(active.x,active.y);
+  render();
+}
+
 function drawWaveStartSnapshot(res){
-  if(!res||!res.snapshotMobs)return;
-  let pxCenter=(res.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
-  let pyCenter=(res.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
-  // Pass 1: subtle ghost outlines at initial spawn tiles for mobs that moved
+  if(!res)return;
+  let step=getActiveWaveStartStep(res);
+  let snap=step||res;
+  if(!snap.snapshotMobs)return;
+  let pxCenter=(snap.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+  let pyCenter=(snap.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
   ctx.save();
-  for(let m of res.snapshotMobs){
+
+  // Pass 1: subtle ghost outlines at start-of-step tiles for mobs that moved
+  for(let m of snap.snapshotMobs){
     if(m.x===m.startX&&m.y===m.startY)continue;
     let s=m.size;
     let gx=(m.startX-ARENA_X_MIN)*TILE_SIZE+1.5;
@@ -3923,10 +4484,32 @@ function drawWaveStartSnapshot(res){
   ctx.setLineDash([]);
   ctx.globalAlpha=1;
 
+  // Pass 1b: if this step involves running from a previous tile, draw the cyan run path
+  if(step&&step.movePath&&step.movePath.length>1){
+    ctx.strokeStyle='rgba(0,229,255,0.85)';
+    ctx.lineWidth=2.5;
+    ctx.setLineDash([5,3]);
+    ctx.beginPath();
+    for(let i=0;i<step.movePath.length;i++){
+      let pt=step.movePath[i];
+      let cx=(pt.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+      let cy=(pt.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+      if(i===0)ctx.moveTo(cx,cy);else ctx.lineTo(cx,cy);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // Origin dot
+    let o=step.movePath[0];
+    ctx.fillStyle='#00e5ff';
+    ctx.beginPath();
+    ctx.arc((o.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2,(o.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2,Math.max(3,TILE_SIZE*0.2),0,Math.PI*2);
+    ctx.fill();
+  }
+
   // Pass 2: dashed sightlines from seeing mobs to player tile
-  for(let m of res.snapshotMobs){
+  for(let m of snap.snapshotMobs){
     if(!m.hasLOS)continue;
-    let ct=closestTileTo(m,res.x,res.y);
+    let ct=closestTileTo(m,snap.x,snap.y);
     let mx=(ct.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
     let my=(ct.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
     ctx.strokeStyle='rgba(255,72,56,0.78)';
@@ -3940,7 +4523,8 @@ function drawWaveStartSnapshot(res){
   ctx.setLineDash([]);
 
   // Pass 3: draw mobs at their settled positions
-  for(let m of res.snapshotMobs){
+  let targetId=step&&step.killTarget?step.killTarget.id:null;
+  for(let m of snap.snapshotMobs){
     let s=m.size;
     let bx=(m.x-ARENA_X_MIN)*TILE_SIZE+1;
     let by=(m.y-(s-1)-ARENA_Y_MIN)*TILE_SIZE+1;
@@ -3952,6 +4536,14 @@ function drawWaveStartSnapshot(res){
     ctx.strokeStyle=m.hasLOS?'#ff4433':'#38d9a9';
     ctx.lineWidth=m.hasLOS?2:1.5;
     ctx.strokeRect(bx+0.5,by+0.5,bw-1,bh-1);
+    if(targetId!==null&&m.id===targetId){
+      // Bowfa focus target highlight
+      ctx.strokeStyle='#ffd43b';
+      ctx.lineWidth=2.5;
+      ctx.setLineDash([4,2]);
+      ctx.strokeRect(bx-1.5,by-1.5,bw+3,bh+3);
+      ctx.setLineDash([]);
+    }
     let cx=(m.x+(s-1)/2-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
     let cy=(m.y-(s-1)/2-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
     ctx.fillStyle=isDarkColor(m.color)?'#fff':'#000';
@@ -3959,6 +4551,18 @@ function drawWaveStartSnapshot(res){
     ctx.textAlign='center';ctx.textBaseline='middle';
     drawFlipText(m.letter,cx,cy);
   }
+
+  // Pass 4: draw player tile at this step's standing position
+  let px=(snap.x-ARENA_X_MIN)*TILE_SIZE,py=(snap.y-ARENA_Y_MIN)*TILE_SIZE;
+  ctx.fillStyle='#bb88ff';
+  ctx.fillRect(px+1,py+1,TILE_SIZE-2,TILE_SIZE-2);
+  ctx.strokeStyle='#ffffff';
+  ctx.lineWidth=1.5;
+  ctx.strokeRect(px+0.5,py+0.5,TILE_SIZE-1,TILE_SIZE-1);
+  ctx.fillStyle='#fff';
+  ctx.font=`bold ${Math.max(8,TILE_SIZE-6)}px JetBrains Mono`;
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  drawFlipText('P',px+TILE_SIZE/2,py+TILE_SIZE/2);
   ctx.restore();
 }
 
@@ -3968,8 +4572,15 @@ function updateWaveStartCanvasBar(){
   let active=appMode==='wavestart'&&!sim?getActiveWaveStartResult():null;
   if(!active){bar.classList.remove('show');return}
   bar.classList.add('show');
+  let step=getActiveWaveStartStep(active);
   let lbl=document.getElementById('wsCanvasLabel');
-  if(lbl)lbl.textContent=`(${active.x},${active.y}) settled T+${active.settledTick}:`;
+  if(lbl){
+    if(step&&active.plan&&active.plan.steps.length>1){
+      lbl.textContent=`Step ${step.stepNum}/${active.plan.steps.length} (${step.x},${step.y}):`;
+    }else{
+      lbl.textContent=`(${active.x},${active.y}) settled T+${active.settledTick}:`;
+    }
+  }
   document.getElementById('wsBtnSettled')?.classList.toggle('active-view',waveStartView==='settled');
   document.getElementById('wsBtnInitial')?.classList.toggle('active-view',waveStartView==='initial');
 }
@@ -3987,6 +4598,7 @@ function clearWaveStartState(clearStatus){
   waveStartMode=false;waveStartHidden=false;
   waveStartResults={};waveStartRanked=[];
   waveStartSelected=null;waveStartAdhocResult=null;
+  waveStartActiveStep=0;
   waveStartWatchStopTick=null;
   let btnHide=document.getElementById('btnHideWS');
   if(btnHide){btnHide.textContent='HIDE';btnHide.style.background=''}
@@ -4126,8 +4738,9 @@ function runWaveStartFinder(){
   updatePreview();
 
   let pillarOnly=document.getElementById('wsPillarOnly')?.checked!==false;
+  let withLookahead=document.getElementById('wsPlanSolve')?.checked!==false;
   let t0=performance.now();
-  let solved=solveWaveStart(code,pillars,{includeAll:!pillarOnly});
+  let solved=solveWaveStart(code,pillars,{includeAll:!pillarOnly,withLookahead});
   let elapsed=Math.max(1,Math.round(performance.now()-t0));
   if(solved.error){setStatus(solved.error,'error');return}
 
@@ -4137,6 +4750,7 @@ function runWaveStartFinder(){
   waveStartHidden=false;
   waveStartAdhocResult=null;
   waveStartView='settled';
+  waveStartActiveStep=0;
   let btnHide=document.getElementById('btnHideWS');
   if(btnHide){btnHide.textContent='HIDE';btnHide.style.background=''}
 
@@ -4145,7 +4759,11 @@ function runWaveStartFinder(){
     waveStartSelected={x:solved.best.x,y:solved.best.y};
     playerPlacement={x:solved.best.x,y:solved.best.y};
     if(statusEl){
-      statusEl.textContent=`Best: (${solved.best.x},${solved.best.y}) — ${solved.best.seeingCount} seeing, score ${solved.best.score} (${solved.evaluatedCount} tiles in ${elapsed}ms)`;
+      if(solved.best.plan){
+        statusEl.textContent=`Best: (${solved.best.x},${solved.best.y}) — Solve ${solved.best.plan.combinedScore} (start ${solved.best.score}, peak ${solved.best.plan.peakStepScore}) · ${solved.evaluatedCount} tiles, ${solved.plannedCount} planned in ${elapsed}ms`;
+      }else{
+        statusEl.textContent=`Best: (${solved.best.x},${solved.best.y}) — ${solved.best.seeingCount} seeing, score ${solved.best.score} (${solved.evaluatedCount} tiles in ${elapsed}ms)`;
+      }
     }
     renderWaveStartTopList();
     showWaveStartDetail(solved.best.x,solved.best.y);
@@ -4174,8 +4792,16 @@ function selectWaveStartTile(x,y){
     syncStatusBox();
   }
   playerPlacement={x,y};
+  waveStartActiveStep=0;
+  waveStartView='settled';
+  let withLookahead=document.getElementById('wsPlanSolve')?.checked!==false;
+  let resolvedPillars=effectivePillarConfig(parsed,pillars);
   let key=`${x},${y}`;
   if(waveStartResults[key]){
+    let res=waveStartResults[key];
+    if(withLookahead&&!res.plan&&res.snapshotMobs.length>0){
+      res.plan=wsPlanSolve(res,createRegion(resolvedPillars));
+    }
     waveStartSelected={x,y};
     waveStartAdhocResult=null;
     showWaveStartDetail(x,y);
@@ -4184,12 +4810,15 @@ function selectWaveStartTile(x,y){
     return;
   }
   // Evaluate clicked tile on-the-fly even if outside sensible pillar zones
-  let resolvedPillars=effectivePillarConfig(parsed,pillars);
   let region=createRegion(resolvedPillars);
   if(region.blocked[(x<<6)|y]){render();return}
   let initMobs=wsBuildInitialMobs(parsed);
   if(initMobs.some(m=>collisionMath(m.x,m.y,m.size,x,y,1))){render();return}
-  waveStartAdhocResult=wsSimulateTile(parsed,{x,y},region);
+  let adhoc=wsSimulateTile(parsed,{x,y},region);
+  if(withLookahead&&adhoc.snapshotMobs.length>0){
+    adhoc.plan=wsPlanSolve(adhoc,region);
+  }
+  waveStartAdhocResult=adhoc;
   waveStartSelected={x,y};
   showWaveStartDetail(x,y);
   renderWaveStartTopList();
@@ -4218,17 +4847,30 @@ function renderWaveStartTopList(){
   if(!container)return;
   if(!waveStartRanked.length){container.innerHTML='';return}
   let top=waveStartRanked.slice(0,6);
-  let html='<div class="ws-section-title" style="margin-top:4px"><span>Top Start Tiles</span><span>Seeing / Score</span></div>';
+  let hasPlan=top.some(t=>!!t.plan);
+  let html=`<div class="ws-section-title" style="margin-top:4px"><span>Top Start Tiles</span><span>${hasPlan?'See · Solve':'Seeing / Score'}</span></div>`;
   for(let item of top){
     let isSel=waveStartSelected&&waveStartSelected.x===item.x&&waveStartSelected.y===item.y;
+    let meta=item.plan?`${item.seeingCount} · ${item.plan.combinedScore}`:`${item.seeingCount} · ${item.score}`;
+    let badgeText=item.plan?(item.plan.singlePrayerAllWave?'1-PRAYER':(item.plan.peakStepScore<=25?'CLEAN':item.verdict)):item.verdict;
+    let badgeTier=item.plan?(item.plan.peakStepScore<=15?'safe':item.plan.peakStepScore<=28?'good':item.plan.peakStepScore<=45?'warn':'bad'):item.tier;
     html+=`<button type="button" class="ws-top-item${isSel?' active':''}" onclick="selectWaveStartTile(${item.x},${item.y})">
       <span class="ws-top-rank">#${item.rank}</span>
       <span class="ws-top-tile">(${item.x},${item.y})</span>
-      <span class="ws-badge ${item.tier}" style="font-size:8px;padding:1px 4px">${htmlEscape(item.verdict)}</span>
-      <span class="ws-top-meta">${item.seeingCount} · ${item.score}</span>
+      <span class="ws-badge ${badgeTier}" style="font-size:8px;padding:1px 4px">${htmlEscape(badgeText)}</span>
+      <span class="ws-top-meta">${meta}</span>
     </button>`;
   }
   container.innerHTML=html;
+}
+
+function wsStepPrayerIconHtml(prayer){
+  if(prayer==='mage'||prayer==='range'||prayer==='melee'){
+    return `<span class="ws-plan-pray"><img src="${PRAYER_IMG_DATA[prayer]}" alt="${prayer}"></span>`;
+  }
+  if(prayer==='none')return `<span class="ws-plan-pray" style="color:#3ee374;font-weight:800;font-size:11px" title="No prayer needed">✓</span>`;
+  if(prayer==='alt')return `<span class="ws-plan-pray" style="color:#ffab4c;font-weight:800;font-size:9px" title="1t/2t alternate">ALT</span>`;
+  return `<span class="ws-plan-pray" style="color:#ff6666;font-weight:800;font-size:9px" title="Multi-style flick">FLK</span>`;
 }
 
 function wsPrayerSummaryHtml(res){
@@ -4262,23 +4904,82 @@ function showWaveStartDetail(x,y){
   let dp=document.getElementById('detailPanel');
   dp.classList.remove('detail-hidden');
 
+  let plan=res.plan||null;
+  let activeStep=getActiveWaveStartStep(res);
+  let view=activeStep||res;
+
   let rankText=res.rank?`Rank #${res.rank}`:'Custom Tile';
-  let scoreClass=res.score<=12?'good':res.score<=35?'warn':'bad';
+  let startScoreClass=res.score<=12?'good':res.score<=35?'warn':'bad';
+
+  let planHtml='';
+  if(plan&&plan.steps&&plan.steps.length){
+    let stepIdx=Math.max(0,Math.min(waveStartActiveStep,plan.steps.length-1));
+    let combinedClass=plan.combinedScore<=15?'good':plan.combinedScore<=35?'warn':'bad';
+    let peakClass=plan.peakStepScore<=15?'good':plan.peakStepScore<=35?'warn':'bad';
+    let stepItems=plan.steps.map((s,idx)=>{
+      let isAct=(idx===stepIdx);
+      let actionLabel;
+      if(s.killTarget){
+        let tc=isDarkColor(s.killTarget.color)?'#fff':'#000';
+        actionLabel=`<span class="mob-col-badge" style="background:${s.killTarget.color};color:${tc};width:16px;height:14px;font-size:8px">${s.killTarget.letter}</span> Kill ${WAVE_START_MOB_NAMES[s.killTarget.type]}${s.killTarget.freeSafespot?' (free)':''}`;
+      }else{
+        actionLabel=s.seeingCount===0?'Hold safespot':'Reposition (out of range)';
+      }
+      let moveSub=s.stepNum===1?`Start (${s.x},${s.y})`:(s.moveTicks>0?`Run → (${s.x},${s.y}) · ${s.moveTicks}t${s.runRisk>0?` (+${s.runRisk} run)`:''}`:`Stay (${s.x},${s.y})`);
+      let ttkSub=s.killTicks>0?` · ~${s.killTicks}t`:'';
+      let scColor=s.stepDanger<=15?'#66e066':s.stepDanger<=35?'#f0dd44':'#ff6666';
+      let digTag=s.dugDuringKill?' <span class="ws-dig-tag">DIG</span>':'';
+      return `<button type="button" class="ws-plan-step${isAct?' active':''}" onclick="setWaveStartStep(${idx})">
+        <span class="ws-plan-num">${s.stepNum}.</span>
+        ${wsStepPrayerIconHtml(s.recommendedPrayer)}
+        <span class="ws-plan-body">
+          <span class="ws-plan-main">${actionLabel}${digTag}</span>
+          <span class="ws-plan-sub">${htmlEscape(moveSub+ttkSub)}</span>
+        </span>
+        <span class="ws-plan-score" style="color:${scColor}">${s.stepDanger}</span>
+      </button>`;
+    }).join('');
+    planHtml=`
+      <div class="detail-stat"><span class="label score-active">Full Solve Score</span><span class="value ${combinedClass}">${plan.combinedScore}${plan.solved?'':' (partial)'}</span></div>
+      <div class="detail-stat"><span class="label">Hardest Step (Peak)</span><span class="value ${peakClass}">${plan.peakStepScore}</span></div>
+      <div class="detail-stat"><span class="label">Start Tile Score</span><span class="value ${startScoreClass}">${res.score}</span></div>
+      <div class="detail-stat"><span class="label">Est. Clear / Moves</span><span class="value">~${Math.round(plan.totalTicks*0.6)}s · ${plan.totalMoves} move${plan.totalMoves===1?'':'s'}</span></div>
+      <div class="ws-section-title">
+        <span>Bowfa Solve Plan (${plan.steps.length} steps)</span>
+        <span class="ws-step-nav">
+          <button type="button" onclick="setWaveStartStep(${stepIdx-1})" ${stepIdx<=0?'disabled':''}>◀</button>
+          <button type="button" onclick="setWaveStartStep(${stepIdx+1})" ${stepIdx>=plan.steps.length-1?'disabled':''}>▶</button>
+        </span>
+      </div>
+      <div class="ws-plan-list">${stepItems}</div>
+    `;
+  }else{
+    planHtml=`
+      <div class="detail-stat"><span class="label score-active">Bowfa Danger Score</span><span class="value ${startScoreClass}">${res.score}</span></div>
+    `;
+  }
 
   let warningsHtml='';
-  if(res.warnings&&res.warnings.length){
-    warningsHtml='<div class="ws-warning-list">'+res.warnings.map(w=>`<div class="ws-warning-item">⚠ ${htmlEscape(w)}</div>`).join('')+'</div>';
+  let activeWarnings=[...(view.warnings||[])];
+  if(activeStep&&activeStep.runRisk>0){
+    activeWarnings.push(`Running to (${activeStep.x},${activeStep.y}) adds +${activeStep.runRisk} travel risk (${activeStep.moveTicks}t run)`);
+  }
+  if(activeStep&&activeStep.dugDuringKill){
+    activeWarnings.push('A trapped Meleer digs onto you during this kill!');
+  }
+  if(activeWarnings.length){
+    warningsHtml='<div class="ws-warning-list">'+[...new Set(activeWarnings)].map(w=>`<div class="ws-warning-item">⚠ ${htmlEscape(w)}</div>`).join('')+'</div>';
   }
 
   let seeingHtml='';
-  if(res.seeing.length===0){
-    seeingHtml='<div style="padding:6px;color:#3ee374;font-size:10px;background:var(--bg);border-radius:5px;border:1px solid #1eb95044">None — all mobs are trapped behind pillars!</div>';
+  if(view.seeing.length===0){
+    seeingHtml='<div style="padding:6px;color:#3ee374;font-size:10px;background:var(--bg);border-radius:5px;border:1px solid #1eb95044">None — all remaining mobs are trapped!</div>';
   }else{
-    seeingHtml='<div class="ws-mob-list">'+res.seeing.map(m=>{
+    seeingHtml='<div class="ws-mob-list">'+view.seeing.map(m=>{
       let tc=isDarkColor(m.color)?'#fff':'#000';
       let flags=[];
-      flags.push(`sees T+${m.firstSightTick}`);
-      if(m.atkSpeed===4&&m.type!=='blob')flags.push(`cycle %4=${m.firstSightTick%4}`);
+      if(m.firstSightTick!==null&&m.firstSightTick!==undefined)flags.push(`sees T+${m.firstSightTick}`);
+      if(m.atkSpeed===4&&m.type!=='blob'&&m.firstSightTick!==null)flags.push(`cycle %4=${m.firstSightTick%4}`);
       if(m.secondaryMelee)flags.push('MELEE RANGE!');
       if(!m.inBowfaRange)flags.push(`dist ${m.dist} (>10)`);
       return `<div class="ws-mob-row seeing">
@@ -4290,14 +4991,14 @@ function showWaveStartDetail(x,y){
   }
 
   let trappedHtml='';
-  if(res.trapped.length===0){
+  if(view.trapped.length===0){
     trappedHtml='<div style="padding:5px;color:var(--text-dim);font-size:9px">No trapped mobs</div>';
   }else{
-    trappedHtml='<div class="ws-mob-list">'+res.trapped.map(m=>{
+    trappedHtml='<div class="ws-mob-list">'+view.trapped.map(m=>{
       let tc=isDarkColor(m.color)?'#fff':'#000';
       let notes=[];
       if(m.inBowfaRange)notes.push('free Bowfa target!');
-      if(m.type==='meleer')notes.push('digs later');
+      if(m.type==='meleer')notes.push(m.digProgress?`dig ${m.digProgress}/${WS_MELEER_DIG_TICKS}t`:'digs later');
       else if(m.type==='mager')notes.push('can respawn');
       if(!notes.length)notes.push('trapped');
       return `<div class="ws-mob-row trapped">
@@ -4308,50 +5009,38 @@ function showWaveStartDetail(x,y){
     }).join('')+'</div>';
   }
 
-  let bowfaTargetText,bowfaTargetClass;
-  if(res.seeingCount===0){
-    bowfaTargetText=res.hittableTrappedCount>0?`${res.hittableTrappedCount} trapped (free DPS!)`:'None (safespot)';
-    bowfaTargetClass='good';
-  }else if(res.hittableSeeingCount===0){
-    bowfaTargetText=res.hittableTrappedCount>0?`0/${res.seeingCount} seeing (${res.hittableTrappedCount} trapped)`:`0/${res.seeingCount} seeing (must move!)`;
-    bowfaTargetClass=res.hittableTrappedCount>0?'warn':'bad';
-  }else if(res.hittableSeeingCount<res.seeingCount){
-    bowfaTargetText=`${res.hittableSeeingCount}/${res.seeingCount} seeing in range`;
-    bowfaTargetClass='warn';
-  }else{
-    bowfaTargetText=`All ${res.seeingCount} seeing in range`;
-    bowfaTargetClass='good';
+  let breakdownItems=[...(view.breakdown||[])];
+  if(activeStep&&activeStep.runRisk>0){
+    breakdownItems.push({label:`Run exposure/distance (${activeStep.moveTicks}t)`,delta:activeStep.runRisk});
   }
-
-  let breakdownHtml='<div class="ws-breakdown">'+res.breakdown.map(b=>
+  let breakdownHtml='<div class="ws-breakdown">'+breakdownItems.map(b=>
     `<div class="ws-breakdown-row"><span>${htmlEscape(b.label)}</span><span class="delta">${b.delta>0?'+'+b.delta:b.delta}</span></div>`
   ).join('')+'</div>';
 
+  let stepLabel=activeStep?`Step ${activeStep.stepNum} (${view.x}, ${view.y})`:`Start (${res.x}, ${res.y})`;
+  let totalStepScore=activeStep?activeStep.stepDanger:res.score;
+
   dp.innerHTML=`
     <div class="ws-header-row">
-      <h3 style="margin-bottom:0">Tile (${x}, ${y})</h3>
+      <h3 style="margin-bottom:0">Start (${x}, ${y})</h3>
       <div style="display:flex;align-items:center;gap:5px">
         <span style="font-size:9px;color:var(--text-dim)">${rankText}</span>
-        <span class="ws-badge ${res.tier}">${htmlEscape(res.verdict)}</span>
+        <span class="ws-badge ${view.tier}">${htmlEscape(view.verdict)}</span>
       </div>
     </div>
-    ${wsPrayerSummaryHtml(res)}
+    ${wsPrayerSummaryHtml(view)}
     <div class="ws-view-bar">
-      <button type="button" class="btn btn-secondary${waveStartView==='settled'?' active-view':''}" onclick="setWaveStartView('settled')">SETTLED (T+${res.settledTick})</button>
+      <button type="button" class="btn btn-secondary${waveStartView==='settled'?' active-view':''}" onclick="setWaveStartView('settled')">SETTLED</button>
       <button type="button" class="btn btn-secondary${waveStartView==='initial'?' active-view':''}" onclick="setWaveStartView('initial')">INITIAL</button>
       <button type="button" class="btn btn-primary" onclick="watchWaveStartMovement()">▶ WATCH</button>
     </div>
-    <div class="detail-stat"><span class="label score-active">Bowfa Danger Score</span><span class="value ${scoreClass}">${res.score}</span></div>
-    <div class="detail-stat"><span class="label">Mobs Seeing You</span><span class="value ${res.seeingCount===0?'good':res.seeingCount===1?'warn':'bad'}">${res.seeingCount} / ${res.seeingCount+res.trappedCount}</span></div>
-    <div class="detail-stat"><span class="label">Bowfa Targets</span><span class="value ${bowfaTargetClass}">${bowfaTargetText}</span></div>
-    <div class="detail-stat"><span class="label">Distinct Styles</span><span class="value">${res.distinctStyleCount}</span></div>
-    <div class="detail-stat"><span class="label">Wave Settles At</span><span class="value">T+${res.settledTick} (tick ${15+res.settledTick})</span></div>
+    ${planHtml}
     ${warningsHtml}
-    <div class="ws-section-title"><span>Mobs Seeing You</span><span>${res.seeingCount}</span></div>
+    <div class="ws-section-title"><span>${htmlEscape(stepLabel)} — Seeing You</span><span>${view.seeingCount}</span></div>
     ${seeingHtml}
-    <div class="ws-section-title"><span>Trapped Mobs</span><span>${res.trappedCount}</span></div>
+    <div class="ws-section-title"><span>Trapped Mobs</span><span>${view.trappedCount}</span></div>
     ${trappedHtml}
-    <div class="ws-section-title"><span>Score Breakdown</span><span>Total ${res.score}</span></div>
+    <div class="ws-section-title"><span>Step Score Breakdown</span><span>Total ${totalStepScore}</span></div>
     ${breakdownHtml}
     <div style="margin-top:10px;text-align:center">
       <button type="button" class="btn btn-secondary" onclick="closeTileDetail()" style="font-size:10px;padding:6px 14px">← Tick Grid / Events</button>

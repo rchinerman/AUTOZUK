@@ -153,6 +153,27 @@ for (const [w, expectedTypes] of [
   assert(JSON.stringify(got) === JSON.stringify(expectedTypes), 'wave ' + w + ' has exact monsters: ' + got.join(','));
 }
 
+// 8. Multi-step Bowfa solve lookahead
+const laRng = mulberry32(42);
+for (const w of [63, 62, 60, 56]) {
+  const code = generateWaveSpawnCode(w, laRng);
+  const solved = solveWaveStart(code, {S:true,W:true,N:true}, {withLookahead:true});
+  assert(solved.best && solved.best.plan, 'Wave ' + w + ' (' + code + ') produces a solve plan');
+  assert(solved.best.plan.solved, 'Wave ' + w + ' best plan solves all mobs (' + solved.best.plan.steps.length + ' steps)');
+  assert(solved.best.plan.peakStepScore >= solved.best.score, 'peakStepScore >= startScore');
+  const killedCount = solved.best.plan.steps.filter(s => !!s.killTarget).length;
+  assert(killedCount === INFERNO_WAVES[w].length, 'Wave ' + w + ' kills all ' + INFERNO_WAVES[w].length + ' mobs (killed ' + killedCount + ')');
+  tests.push('INFO: Lookahead W' + w + ' best=(' + solved.best.x + ',' + solved.best.y + ') start=' + solved.best.score + ' peak=' + solved.best.plan.peakStepScore + ' solve=' + solved.best.plan.combinedScore + ' steps=' + solved.best.plan.steps.length);
+}
+
+// 9. Meleer dig tracking during a long Mager kill
+const digWave = solveWaveStart('OOOOXOOOM', {S:true,W:true,N:true}, {withLookahead:true});
+const magerStart = Object.values(digWave.results).find(r => r.seeingCount === 1 && r.seeing[0].type === 'mager' && r.hittableSeeingCount === 1);
+if (magerStart) {
+  const plan = wsPlanSolve(magerStart, createRegion({S:true,W:true,N:true}));
+  assert(plan.steps[0].dugDuringKill === true, 'trapped Meleer digs during 44t Mager kill');
+}
+
 globalThis.__tests = tests;
 `;
 
