@@ -324,6 +324,19 @@ const freezeWatchFrames = wsBuildWatchFrames(magicTileWave.freezeStarts[0], pars
 assert(freezeWatchFrames.some(f => f.isCastTick && f.player.x === 17 && f.player.y === 5),
   'wsBuildWatchFrames includes T+1 Ice Barrage cast frame on Magic Tile (17,5)');
 
+// 21. Same-ticked Blobs penalized much less than off-ticked Blobs (regression: OB4OX5B3R1OM2O @(19,22))
+const sTwoBlobsSynced = scoreWaveStartResult(
+  [mob('blob','blob',3,22,5,1), mob('blob','blob',3,22,2,1)], [], {x:18,y:5}, fullRegion
+);
+const sTwoBlobsOffTick = scoreWaveStartResult(
+  [mob('blob','blob',3,22,5,1), mob('blob','blob',3,22,2,2)], [], {x:18,y:5}, fullRegion
+);
+assert(sTwoBlobsSynced.verdict === 'SYNCED BLOBS' && sTwoBlobsSynced.score <= sTwoBlobsOffTick.score - 10,
+  'same-ticked 2 Blobs (' + sTwoBlobsSynced.score + ', ' + sTwoBlobsSynced.verdict + ') beat off-ticked 2 Blobs (' + sTwoBlobsOffTick.score + ')');
+const ob4Tile = wsSimulateTile(parseSpawnCode('OB4OX5B3R1OM2O'), {x:19,y:22}, fullRegion);
+assert(ob4Tile.verdict === 'SYNCED BLOBS' && ob4Tile.score === 31,
+  'OB4OX5B3R1OM2O @(19,22) recognizes both T+1 Blobs as SYNCED BLOBS (score=' + ob4Tile.score + ')');
+
 globalThis.__tests = tests;
 `;
 

@@ -1556,6 +1556,7 @@ const WAVE_START_MAX_TICKS=45;
 const DEFAULT_WAVE_START_WEIGHTS={
   singleBase:{mager:5,bat:7,meleer:8,ranger:9,blob:18},
   extraSameStyle:{mager:4,ranger:4,meleer:4,bat:3},
+  extraBlobSameTick:4,
   extraBlobOnly:16,
   trappedMagerRespawn:{ranger:4,meleer:3,bat:4,blob:3},
   trappedMeleerDigWithMager:18,
@@ -1750,6 +1751,17 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
 
   let blobs=seeing.filter(m=>m.type==='blob');
   let nonBlobs=seeing.filter(m=>m.type!=='blob');
+  // Count same-ticked vs off-ticked extra Blobs using their 6-tick scan/fire cycle
+  let sameTickExtraBlobs=0,offTickExtraBlobs=0;
+  if(blobs.length>1){
+    let blobCycles=new Set();
+    for(let b of blobs){
+      let c=(((b.firstSightTick??1)%6)+6)%6;
+      if(blobCycles.has(c))sameTickExtraBlobs++;
+      else blobCycles.add(c);
+    }
+    offTickExtraBlobs=Math.max(0,blobCycles.size-1);
+  }
   let fixedStyles=new Set();
   for(let m of nonBlobs)fixedStyles.add(m.style);
   let distinctStyleCount=fixedStyles.size+(blobs.length>0?1:0);
@@ -1778,13 +1790,18 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
     let base=W.singleBase.blob;
     score+=base;
     breakdown.push({label:'1 Blob (changing style — 1t/2t alt)',delta:base});
-    if(blobs.length>1){
-      let extra=(blobs.length-1)*W.extraBlobOnly;
+    if(sameTickExtraBlobs>0){
+      let extra=sameTickExtraBlobs*(W.extraBlobSameTick??4);
       score+=extra;
-      breakdown.push({label:`${blobs.length-1} additional Blob${blobs.length>2?'s':''}`,delta:extra});
+      breakdown.push({label:`${sameTickExtraBlobs} additional Blob${sameTickExtraBlobs>1?'s':''} (same-ticked — same flick)`,delta:extra});
     }
-    tier=blobs.length===1?'ok':'warn';
-    verdict=blobs.length===1?'SOLO BLOB':'MULTI BLOB';
+    if(offTickExtraBlobs>0){
+      let extra=offTickExtraBlobs*W.extraBlobOnly;
+      score+=extra;
+      breakdown.push({label:`${offTickExtraBlobs} additional Blob${offTickExtraBlobs>1?'s':''} (off-ticked — forces 1t alt)`,delta:extra});
+    }
+    tier=offTickExtraBlobs===0?'ok':'warn';
+    verdict=blobs.length===1?'SOLO BLOB':(offTickExtraBlobs===0?'SYNCED BLOBS':'MULTI BLOB');
   }else if(fixedStyles.size===1&&blobs.length>0){
     recommendedPrayer='alt';
     let priority={mager:4,ranger:3,meleer:2,bat:1};
@@ -1798,10 +1815,15 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
       score+=extra;
       breakdown.push({label:`Additional ${WAVE_START_MOB_NAMES[sorted[i].type]}`,delta:extra});
     }
-    if(blobs.length>1){
-      let extra=(blobs.length-1)*W.extraBlobPenalty;
+    if(sameTickExtraBlobs>0){
+      let extra=sameTickExtraBlobs*(W.extraBlobSameTick??4);
       score+=extra;
-      breakdown.push({label:`${blobs.length-1} additional Blob${blobs.length>2?'s':''}`,delta:extra});
+      breakdown.push({label:`${sameTickExtraBlobs} additional Blob${sameTickExtraBlobs>1?'s':''} (same-ticked)`,delta:extra});
+    }
+    if(offTickExtraBlobs>0){
+      let extra=offTickExtraBlobs*W.extraBlobPenalty;
+      score+=extra;
+      breakdown.push({label:`${offTickExtraBlobs} additional Blob${offTickExtraBlobs>1?'s':''} (off-ticked)`,delta:extra});
     }
     tier='warn';
     verdict='BLOB MIX';
@@ -1879,7 +1901,7 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
       recommendedPrayer='danger';
     }
     if(blobs.length>0){
-      let blobAdd=(W.blobOnMultiStyle??38)+(blobs.length-1)*W.extraBlobPenalty;
+      let blobAdd=(W.blobOnMultiStyle??38)+sameTickExtraBlobs*(W.extraBlobSameTick??4)+offTickExtraBlobs*W.extraBlobPenalty;
       score+=blobAdd;
       breakdown.push({label:`+${blobs.length} Blob${blobs.length>1?'s':''} on top of multi-style flick`,delta:blobAdd});
       warnings.push('Blob on top of multi-style flick forces heavy multi-prayer flicking');
@@ -6574,6 +6596,7 @@ function showWaveStartDetail(x,y){
       let flags=[];
       if(m.firstSightTick!==null&&m.firstSightTick!==undefined)flags.push(`sees T+${m.firstSightTick}`);
       if(m.atkSpeed===4&&m.type!=='blob'&&m.firstSightTick!==null)flags.push(`cycle %4=${m.firstSightTick%4}`);
+      if(m.type==='blob'&&m.firstSightTick!==null)flags.push(`cycle %6=${m.firstSightTick%6}`);
       if(m.secondaryMelee)flags.push('MELEE RANGE!');
       if(!m.inBowfaRange)flags.push(`dist ${m.dist} (>10)`);
       return `<div class="ws-mob-row seeing">
