@@ -307,6 +307,12 @@ assert(r176 && r176.plan && r176.plan.solved, 'Y5M6R3OOOB1Y4X2 @(17,6) produces 
 assert(r176.plan.steps[0].killTarget.type === 'meleer' && r176.plan.steps[0].killTarget.trappedTarget === true && !r176.plan.hasDigEvent,
   'Y5M6R3OOOB1Y4X2 @(17,6) snipes trapped Meleer at Step 1 while praying Range to prevent dig (solve=' + r176.plan.combinedScore + ')');
 
+// 19. Blob T+1 scan still fires on T+4 behind pillar: penalizes Melee+Blob cast (50/50) & T+4 conflict
+const blobMeleeFreeze = wsSimulateFreezeStart(parseSpawnCode('OOXOBOOOO'), {x:17, y:6}, {x:18, y:5}, fullRegion);
+if (blobMeleeFreeze.castBlob && blobMeleeFreeze.castPrayer === 'melee') {
+  assert(!blobMeleeFreeze.castSafe, 'Melee + Blob cast flagged unsafe due to 50/50 queued T+4 Blob hit');
+}
+
 globalThis.__tests = tests;
 `;
 

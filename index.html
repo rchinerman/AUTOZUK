@@ -2114,7 +2114,7 @@ function wsSimulateFreezeStart(parsed,castPos,settlePos,region){
   let castSeeingTypes=[];
   let runStyles=new Set(),runBlob=false;
   let multiStyleTicks=0,tripleStyleTicks=0,bigConflictTicks=0,blobMixTicks=0,batConflictTicks=0;
-  let blobSeesAtT4WhileMoving=false;
+  let t4FiredStyles=new Set();
 
   for(let t=1;t<=38;t++){
     tick=t;
@@ -2150,6 +2150,7 @@ function wsSimulateFreezeStart(parsed,castPos,settlePos,region){
           if(mob.firstAttackTick===null)mob.firstAttackTick=t;
           mob.lastAttackTick=t;
           mob.attackDelay=mob.atkSpeed;
+          if(t===4&&mob.type!=='blob')t4FiredStyles.add(mob.style);
         }
         if(mob.firstAttackTick===null)allSeeingFired=false;
         if(t===1){
@@ -2163,7 +2164,6 @@ function wsSimulateFreezeStart(parsed,castPos,settlePos,region){
         }else if(wasMoving&&!arrived){
           if(mob.type==='blob'){
             runBlob=true;tickBlob=true;
-            if(t>=4&&castBlob)blobSeesAtT4WhileMoving=true;
           }else{
             runStyles.add(mob.style);
             tickFixed.add(mob.style);
@@ -2189,23 +2189,39 @@ function wsSimulateFreezeStart(parsed,castPos,settlePos,region){
     }
   }
   let settledTick=Math.max(0,tick-idleTicks);
+  let castStyle=[...castSeeingStyles][0];
+  let castPrayer=castSeeingStyles.size===1?(castStyle==='magic'?'mage':castStyle):(castSeeingStyles.size===0?'none':'danger');
+
+  // Exact OSRS Blob mechanic: once a Blob scans you on T+1, it STILL fires its queued hit on T+4
+  // even if you ducked behind a pillar! Check if that T+4 queued hit clashes with another mob firing on T+4,
+  // or if praying Melee on T+1 makes the queued T+4 hit an unprayable 50/50 Mage/Range roll.
+  let blobT4Conflict=false,blobT4Random=false;
+  if(castBlob){
+    if(castPrayer==='melee'){
+      blobT4Random=true;
+    }else if(castPrayer==='mage'||castPrayer==='range'){
+      let queuedBlobStyle=(castPrayer==='mage')?'range':'magic';
+      for(let st of t4FiredStyles){if(st!==queuedBlobStyle)blobT4Conflict=true}
+    }
+  }
+
   let castRisk=0;
   if(castSecMelee)castRisk+=55;
   if(castBigStyles.size>=2)castRisk+=65;
   else if(castSeeingStyles.size>=2)castRisk+=42;
+  if(blobT4Random)castRisk+=18;
+  else if(castBlob)castRisk+=(castPrayer==='none'?2:4);
 
   let runRisk=0;
   if(tripleStyleTicks>0)runRisk+=50+tripleStyleTicks*25;
   if(bigConflictTicks>0)runRisk+=35+bigConflictTicks*22;
   if(blobMixTicks>0)runRisk+=22+blobMixTicks*14;
   if(batConflictTicks>0)runRisk+=14+batConflictTicks*10;
-  if(blobSeesAtT4WhileMoving)runRisk+=12;
+  if(blobT4Conflict)runRisk+=26;
   runRisk+=Math.min(8,Math.max(0,moveTicks-1)*2);
 
-  let castSafe=(castBigStyles.size<2&&castSeeingStyles.size<2&&!castSecMelee);
-  let runSafe=(tripleStyleTicks===0&&bigConflictTicks===0&&blobMixTicks===0&&batConflictTicks===0&&!blobSeesAtT4WhileMoving);
-  let castStyle=[...castSeeingStyles][0];
-  let castPrayer=castSeeingStyles.size===1?(castStyle==='magic'?'mage':castStyle):(castSeeingStyles.size===0?'none':'danger');
+  let castSafe=(castBigStyles.size<2&&castSeeingStyles.size<2&&!castSecMelee&&!blobT4Random);
+  let runSafe=(tripleStyleTicks===0&&bigConflictTicks===0&&blobMixTicks===0&&batConflictTicks===0&&!blobT4Conflict);
 
   let ev=wsEvaluateSnapshot(mobs,player,region,settledTick,{
     runRisk:castRisk+runRisk,
@@ -5856,7 +5872,18 @@ function showWaveStartDetail(x,y){
     let moveLine=sameTile
       ?`<strong>T+2:</strong> Stay on <strong>(${res.x},${res.y})</strong> — already safe after casting!`
       :`<strong>T+2:</strong> Run <strong>${htmlEscape(wsDirectionText(res.castPos.x,res.castPos.y,res.x,res.y))}</strong> → <strong>(${res.x},${res.y})</strong> (${res.freezeMoveTicks}t, safe)`;
-    let blobNote=res.castBlob?`<div class="ws-freeze-sub">Note: Blob scans cast tile on T+1 — ducking behind pillar before T+4 cancels its attack.</div>`:'';
+    let blobNote='';
+    if(res.castBlob){
+      if(res.castPrayer==='mage'){
+        blobNote=`<div class="ws-freeze-sub">⚠ Blob scans Magic on T+1 and still fires <strong>Range on T+4</strong> (even behind pillar) — swap to Protect from Missiles on T+4!</div>`;
+      }else if(res.castPrayer==='range'){
+        blobNote=`<div class="ws-freeze-sub">⚠ Blob scans Range on T+1 and still fires <strong>Magic on T+4</strong> (even behind pillar) — swap to Protect from Magic on T+4!</div>`;
+      }else if(res.castPrayer==='melee'){
+        blobNote=`<div class="ws-freeze-sub">⚠ Blob scans Melee on T+1 and fires random Mage/Range on T+4 (even behind pillar).</div>`;
+      }else{
+        blobNote=`<div class="ws-freeze-sub">⚠ Blob scans cast tile on T+1 and still fires on <strong>T+4</strong> (even behind pillar) — pray Mage on T+1 then swap to Range on T+4 (or vice versa).</div>`;
+      }
+    }
     freezeBoxHtml=`<div class="ws-freeze-box">
       <div class="ws-freeze-head"><span>❄ Nibbler Freeze Start</span><span>${sameTile?'0t Stay':res.freezeMoveTicks+'t Run'}</span></div>
       <div class="ws-freeze-row">${castIcon}<span><strong>T+1:</strong> Cast Ice Barrage from <strong>(${res.castPos.x},${res.castPos.y})</strong>${isMagicTile?' (Magic Tile)':''} · ${castPrayText}</span></div>
