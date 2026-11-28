@@ -2864,7 +2864,10 @@ function wsGetKillCandidates(stepEval){
   }
   // Primary seeing target + alternative seeing target (e.g. choosing which of 2 Bats isn't body-blocking a Mager!)
   for(let m of hittableSeeing.slice(0,2))pushTarget(m);
-  // If safely camping 1 overhead prayer (or alternating a solo Blob), also consider sniping a
+  // Always include a hittable seeing Mager as a candidate so we can kill it first when dead mobs risk revive
+  let hittableMager=hittableSeeing.find(m=>m.type==='mager');
+  if(hittableMager)pushTarget(hittableMager);
+  // If safely camping 1 overhead prayer (or alternating a solo/synced Blob), also consider sniping a
   // trapped mob in Bowfa range (like a trapped Meleer or corner-trapped Bat from Bat safespot!)
   if((isSafeCamp||isSoloBlobAlt)&&hittableTrapped.length>0){
     pushTarget(hittableTrapped[0]);
@@ -3262,31 +3265,7 @@ function wsPlanSolve(startResult,region){
         }
         for(let mv of picked){
           let mvCands=wsGetKillCandidates(mv);
-          let kt=mvCands[0]||null;
-          if(!kt)continue;
-          let adv=wsAdvanceAfterKill(mv,kt,region);
-          // If killing the primary seeing target causes a mid-kill Meleer dig and a trapped Meleer is snipeable, prefer sniping it!
-          if(adv.digConflictPenalty>0&&mvCands.length>1){
-            let trapMeleer=mvCands.find(c=>!c.hasLOS&&c.type==='meleer');
-            if(trapMeleer){
-              let trapAdv=wsAdvanceAfterKill(mv,trapMeleer,region);
-              if(trapAdv.digConflictPenalty<adv.digConflictPenalty){kt=trapMeleer;adv=trapAdv}
-            }
-          }
-          let digPen=adv.digConflictPenalty||0;
-          let revInfo=wsCalcMagerRespawnPenalty(mv,kt,adv.killTicks,br.deadNonMagerCount||0);
-          let revPen=revInfo.pen;
-          let mvStepDanger=mv.stepDanger+digPen+revPen;
-          let mvBd=mv.breakdown;
-          let mvWarns=mv.warnings;
-          if(digPen>0||revPen>0){
-            mvBd=[...(mv.breakdown||[])];
-            if(digPen>0)mvBd.push({label:'Meleer digs mid-kill into active seeing threat(s)',delta:digPen});
-            if(revPen>0){
-              mvBd.push({label:`Seeing Mager ~${revInfo.pct}% respawn chance while killing ${WAVE_START_MOB_NAMES[kt.type]}`,delta:revPen});
-              mvWarns=[...(mv.warnings||[]),`Mager has ~${revInfo.pct}% chance to resurrect a dead mob during this ${adv.killTicks}t kill`];
-            }
-          }
+          if(!mvCands.length)continue;
           let stepFrom=mv.setupPos||{x:cur.x,y:cur.y};
           let flickGuide=wsBuildFlickGuide(mv.seeing,stepFrom,{x:mv.x,y:mv.y},mv.walkOnly,mv.setupIsLure?null:(mv.setupPos||null));
           let preSteps=baseSteps;
@@ -3310,47 +3289,68 @@ function wsPlanSolve(startResult,region){
             };
             preSteps=[...baseSteps,lureStep];
           }
-          let stepObj={
-            stepNum:preSteps.length+1,
-            action:'move-kill',
-            x:mv.x,y:mv.y,fromX:stepFrom.x,fromY:stepFrom.y,
-            setupPos:mv.setupIsLure?null:(mv.setupPos||null),
-            setupPath:mv.setupIsLure?[]:(mv.setupPath||[]),
-            setupPrayer:mv.setupIsLure?'none':(mv.setupPrayer||'none'),
-            setupIsLure:false,
-            walkOnly:!!mv.walkOnly,
-            moveTicks:mv.moveTicks,movePath:mv.movePath,
-            runRisk:mv.runRisk,runExposureStyles:mv.runExposureStyles,
-            flickGuide,
-            killTarget:{id:kt.id,type:kt.type,letter:kt.letter,color:kt.color,x:kt.x,y:kt.y,freeSafespot:mv.seeingCount===0,trappedTarget:!kt.hasLOS},
-            killTicks:adv.killTicks,
-            dugDuringKill:adv.dugMeleers.length>0,
-            score:mv.score,stepDanger:mvStepDanger,
-            tier:mv.tier,verdict:mv.verdict,recommendedPrayer:mv.recommendedPrayer,
-            seeingCount:mv.seeingCount,trappedCount:mv.trappedCount,
-            seeing:mv.seeing,trapped:mv.trapped,
-            snapshotMobs:mv.snapshotMobs,settledTick:mv.settledTick,
-            breakdown:mvBd,warnings:mvWarns
-          };
-          let newSteps=[...preSteps,stepObj];
-          let newPeak=Math.max(basePeak,mvStepDanger);
-          let newFollowup=baseFollowup+mvStepDanger;
-          let newTicks=br.totalTicks+mv.moveTicks+adv.killTicks;
-          let newMoves=br.totalMoves+1;
-          let newDig=br.hasDigEvent||adv.dugMeleers.length>0;
-          let branchOut={
-            evalState:adv.nextEval,
-            steps:newSteps,
-            peakStepScore:newPeak,
-            followupSum:newFollowup,
-            totalTicks:newTicks,
-            totalMoves:newMoves,
-            deadNonMagerCount:(br.deadNonMagerCount||0)+(kt.type!=='mager'?1:0),
-            hasDigEvent:newDig,
-            done:adv.done
-          };
-          if(adv.done)finished.push(branchOut);
-          else nextBeam.push(branchOut);
+          for(let kt of mvCands){
+            let adv=wsAdvanceAfterKill(mv,kt,region);
+            let splitBlobWithBat=(kt.type==='blob'&&mv.seeing.some(m=>m.type==='bat'&&m.inBowfaRange));
+            let splitPen=splitBlobWithBat?12:0;
+            let digPen=adv.digConflictPenalty||0;
+            let revInfo=wsCalcMagerRespawnPenalty(mv,kt,adv.killTicks,br.deadNonMagerCount||0);
+            let revPen=revInfo.pen;
+            let extraPen=splitPen+digPen+revPen;
+            let mvStepDanger=mv.stepDanger+extraPen;
+            let mvBd=mv.breakdown;
+            let mvWarns=mv.warnings;
+            if(extraPen>0){
+              mvBd=[...(mv.breakdown||[])];
+              if(splitPen>0)mvBd.push({label:'Splitting Blob while Bat is alive spawns Bloblets',delta:splitPen});
+              if(digPen>0)mvBd.push({label:'Meleer digs mid-kill into active seeing threat(s)',delta:digPen});
+              if(revPen>0){
+                mvBd.push({label:`Seeing Mager ~${revInfo.pct}% respawn chance while killing ${WAVE_START_MOB_NAMES[kt.type]}`,delta:revPen});
+                mvWarns=[...(mv.warnings||[]),`Mager has ~${revInfo.pct}% chance to resurrect a dead mob during this ${adv.killTicks}t kill`];
+              }
+            }
+            let stepObj={
+              stepNum:preSteps.length+1,
+              action:'move-kill',
+              x:mv.x,y:mv.y,fromX:stepFrom.x,fromY:stepFrom.y,
+              setupPos:mv.setupIsLure?null:(mv.setupPos||null),
+              setupPath:mv.setupIsLure?[]:(mv.setupPath||[]),
+              setupPrayer:mv.setupIsLure?'none':(mv.setupPrayer||'none'),
+              setupIsLure:false,
+              walkOnly:!!mv.walkOnly,
+              moveTicks:mv.moveTicks,movePath:mv.movePath,
+              runRisk:mv.runRisk,runExposureStyles:mv.runExposureStyles,
+              flickGuide,
+              killTarget:{id:kt.id,type:kt.type,letter:kt.letter,color:kt.color,x:kt.x,y:kt.y,freeSafespot:mv.seeingCount===0,trappedTarget:!kt.hasLOS},
+              killTicks:adv.killTicks,
+              dugDuringKill:adv.dugMeleers.length>0,
+              score:mv.score,stepDanger:mvStepDanger,
+              tier:mv.tier,verdict:mv.verdict,recommendedPrayer:mv.recommendedPrayer,
+              seeingCount:mv.seeingCount,trappedCount:mv.trappedCount,
+              seeing:mv.seeing,trapped:mv.trapped,
+              snapshotMobs:mv.snapshotMobs,settledTick:mv.settledTick,
+              breakdown:mvBd,warnings:mvWarns
+            };
+            let newSteps=[...preSteps,stepObj];
+            let newPeak=Math.max(basePeak,mvStepDanger);
+            let newFollowup=baseFollowup+mvStepDanger;
+            let newTicks=br.totalTicks+mv.moveTicks+adv.killTicks;
+            let newMoves=br.totalMoves+1;
+            let newDig=br.hasDigEvent||adv.dugMeleers.length>0;
+            let branchOut={
+              evalState:adv.nextEval,
+              steps:newSteps,
+              peakStepScore:newPeak,
+              followupSum:newFollowup,
+              totalTicks:newTicks,
+              totalMoves:newMoves,
+              deadNonMagerCount:(br.deadNonMagerCount||0)+(kt.type!=='mager'?1:0),
+              hasDigEvent:newDig,
+              done:adv.done
+            };
+            if(adv.done)finished.push(branchOut);
+            else nextBeam.push(branchOut);
+          }
         }
       }
     }

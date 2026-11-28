@@ -376,6 +376,12 @@ assert(batKillSteps.length === 2 && batKillSteps.every(s => s.killTarget.trapped
 assert(lurePlan.steps[3].score === 60 && batKillSteps.every(s => s.score === 18),
   'OX2M4Y3Y1OR5OB6 @(19,5) does not penalize out-of-range Blob while hitting Ranger (60) or sniping trapped Bats (18)');
 
+// 27. Move-kill steps branch across all kill candidates (regression: X5B1R4OOOOM3B2 Step 3 kills Mager directly without pulling 2nd Blob)
+const x5Wave = solveWaveStart('X5B1R4OOOOM3B2', {S:true,W:true,N:true}, {withLookahead:true});
+const x5Step3 = x5Wave.best && x5Wave.best.plan && x5Wave.best.plan.steps[2];
+assert(x5Step3 && x5Step3.killTarget && x5Step3.killTarget.type === 'mager' && x5Step3.seeing.filter(m => m.type === 'blob').length === 1,
+  'X5B1R4OOOOM3B2 Step 3 (' + (x5Step3 && x5Step3.x + ',' + x5Step3.y) + ') kills Mager against only 1 Blob without pulling 2nd Blob (peak=' + (x5Wave.best && x5Wave.best.plan.peakStepScore) + ')');
+
 globalThis.__tests = tests;
 `;
 
