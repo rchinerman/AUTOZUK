@@ -244,6 +244,20 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
 .ws-step-nav button{padding:2px 6px;font-size:9px;background:var(--bg);border:1px solid var(--panel-border);color:var(--text);border-radius:4px;cursor:pointer;font-family:'JetBrains Mono',monospace}
 .ws-step-nav button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
 .ws-step-nav button:disabled{opacity:.35;cursor:default}
+.ws-flick-box{background:var(--bg);border:1px solid #00e5ff44;border-left:3px solid #00e5ff;border-radius:6px;padding:7px 9px;margin:8px 0;display:flex;flex-direction:column;gap:5px}
+.ws-flick-box.same-tick{border-color:#ff443355;border-left-color:#ff4433}
+.ws-flick-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:9px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:#00e5ff}
+.ws-flick-box.same-tick .ws-flick-head{color:#ff6666}
+.ws-flick-moves{font-size:9.5px;color:var(--text);line-height:1.45}
+.ws-flick-moves .step-dir{color:#00e5ff;font-weight:700}
+.ws-flick-moves .step-safe{color:#38d9a9;font-weight:700}
+.ws-flick-strip{display:flex;gap:5px;justify-content:center;padding:3px 0}
+.ws-flick-slot{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 7px;border-radius:5px;background:var(--panel);border:1px solid var(--panel-border);min-width:44px}
+.ws-flick-slot.hit{border-color:var(--accent);background:#ff6b2b18}
+.ws-flick-slot img{width:18px;height:18px;image-rendering:pixelated}
+.ws-flick-slot span{font-size:8px;font-weight:700;color:var(--text-dim)}
+.ws-flick-slot.hit span{color:var(--accent)}
+.ws-flick-hint{font-size:9px;color:var(--text-dim);line-height:1.4}
 </style>
 </head>
 <body>
@@ -1669,13 +1683,15 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
       if(!byStyle[m.style]||(rank[m.type]||0)>(rank[byStyle[m.style].type]||0))byStyle[m.style]=m;
     }
     let reps=Object.values(byStyle);
-    let hasSameTick4t=false,has3t4t=false;
+    let hasSameTick4t=false,has3t4t=false,has2tOffTick=false;
     for(let i=0;i<nonBlobs.length;i++){
       for(let j=i+1;j<nonBlobs.length;j++){
         let a=nonBlobs[i],b=nonBlobs[j];
         if(a.style===b.style)continue;
         if(a.atkSpeed===4&&b.atkSpeed===4){
-          if((a.firstSightTick%4)===(b.firstSightTick%4))hasSameTick4t=true;
+          let gap=((((b.firstSightTick??1)-(a.firstSightTick??1))%4)+4)%4;
+          if(gap===0)hasSameTick4t=true;
+          else if(gap===2)has2tOffTick=true;
         }else if((a.atkSpeed===3&&b.atkSpeed===4)||(a.atkSpeed===4&&b.atkSpeed===3)){
           has3t4t=true;
         }
@@ -1694,6 +1710,9 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
       }else if(has3t4t){
         score+=W.conflictPair3t4tBonus;
         breakdown.push({label:'3t Bat + 4t mob cycle clash',delta:W.conflictPair3t4tBonus});
+      }else if(has2tOffTick){
+        score-=6;
+        breakdown.push({label:'2-tick off-tick separation (easy flick)',delta:-6});
       }
       if(nonBlobs.length>2){
         let extra=0;
@@ -1975,10 +1994,111 @@ function wsCloneMobsForPhase(snapMobs){
       id:m.id,type:m.type,size:d.size,range:d.range,style:d.style,atkSpeed:d.atkSpeed,
       x:m.x,y:m.y,startX:m.x,startY:m.y,
       digProgress:m.digProgress||0,
+      attackDelay:0,firstAttackTick:null,lastAttackTick:null,
       hasLOS:false,hadLOS:false,firstSightTick:null,
       dead:false,dying:-1
     };
   });
+}
+
+function wsDirectionText(fromX,fromY,toX,toY){
+  let dx=toX-fromX,dy=toY-fromY;
+  if(dx===0&&dy===0)return 'stay in place';
+  let adx=Math.abs(dx),ady=Math.abs(dy);
+  let ew=dx>0?'East':'West';
+  let ns=dy>0?'South':'North';
+  if(adx===0)return `${ady} tile${ady===1?'':'s'} ${ns}`;
+  if(ady===0)return `${adx} tile${adx===1?'':'s'} ${ew}`;
+  if(adx===ady)return `${adx} tile${adx===1?'':'s'} ${ns[0]}${ew[0]}`;
+  return `${adx} ${ew}, ${ady} ${ns}`;
+}
+
+function wsBuildFlickGuide(seeing,fromPos,toPos,walkOnly,setupPos){
+  if(!seeing||seeing.length<2)return null;
+  let blobs=seeing.filter(m=>m.type==='blob');
+  let nonBlobs=seeing.filter(m=>m.type!=='blob');
+  let styleMap={};
+  const styleRank={mager:4,ranger:3,meleer:2,bat:1};
+  for(let m of nonBlobs){
+    if(!styleMap[m.style]||(styleRank[m.type]||0)>(styleRank[styleMap[m.style].type]||0))styleMap[m.style]=m;
+  }
+  let reps=Object.values(styleMap);
+  if(reps.length<2&&!(reps.length===1&&blobs.length>0))return null;
+  let prayFor=s=>s==='magic'?'mage':s==='range'?'range':'melee';
+  let prayName=p=>p==='mage'?'Magic':p==='range'?'Range':'Melee';
+  let dirText=wsDirectionText(fromPos.x,fromPos.y,toPos.x,toPos.y);
+  let verb=walkOnly?'Walk (Ctrl-click)':'Run';
+
+  // Case 1: Blob + 1 fixed style
+  if(reps.length===1&&blobs.length>0){
+    let p1=prayFor(reps[0].style);
+    let p2=(p1==='mage')?'range':'mage';
+    return{
+      type:'blob-alt',gap:1,walkOnly:!!walkOnly,setupPos:setupPos||null,
+      fromPos,toPos,directionText:dirText,moveVerb:verb,
+      firstPrayer:p1,sequence:[p1,p2,p1,p2],hitSlots:[0,1,2,3],
+      label:'1t Alternate (Blob Mix)',
+      hint:`Pray ${prayName(p1)} as you step out, then 1-tick alternate ${prayName(p1)} ↔ ${prayName(p2)} to block both ${WAVE_START_MOB_NAMES[reps[0].type]} & Blob.`
+    };
+  }
+
+  // Case 2: 2 fixed styles (no blob)
+  if(reps.length===2&&blobs.length===0){
+    reps.sort((a,b)=>(a.firstSightTick??99)-(b.firstSightTick??99));
+    let a=reps[0],b=reps[1];
+    let p1=prayFor(a.style),p2=prayFor(b.style);
+    if(a.atkSpeed===3||b.atkSpeed===3){
+      let big=a.atkSpeed===4?a:b;
+      let pBig=prayFor(big.style);
+      return{
+        type:'bat-mix',gap:1,walkOnly:!!walkOnly,setupPos:setupPos||null,
+        fromPos,toPos,directionText:dirText,moveVerb:verb,
+        firstPrayer:pBig,sequence:[pBig,pBig,pBig,pBig],hitSlots:[0],
+        label:'Camp Big Style vs Bat',
+        hint:`Pray ${prayName(pBig)} while Bowfa kills the Bat first (~8t).`
+      };
+    }
+    let t1=a.firstSightTick??1,t2=b.firstSightTick??1;
+    let gap=(((t2-t1)%4)+4)%4;
+    if(gap===0){
+      return{
+        type:'same-tick',gap:0,walkOnly:!!walkOnly,setupPos:setupPos||null,
+        fromPos,toPos,directionText:dirText,moveVerb:verb,
+        firstPrayer:p1,sequence:[p1,p1,p1,p1],hitSlots:[0],
+        label:'Same-Ticked (Unflickable)',
+        hint:`${WAVE_START_MOB_NAMES[a.type]} and ${WAVE_START_MOB_NAMES[b.type]} hit on the same tick (T+${t1}). Pray ${prayName(p1)} and tank/step-under, or avoid this tile.`
+      };
+    }
+    let seq=[null,null,null,null];
+    seq[0]=p1;
+    seq[gap]=p2;
+    // Fill rest slots with the active prayer carried forward
+    for(let i=1;i<4;i++){if(!seq[i])seq[i]=seq[i-1]}
+    let is2t=(gap===2);
+    let hint=is2t
+      ?`2-tick off-tick! Pray ${prayName(p1)} on step-out (T+${t1}), swap to ${prayName(p2)} 2 ticks later (T+${t2}), repeat every 2t.`
+      :(gap===1
+        ?`1-tick off-tick: Pray ${prayName(p1)} on step-out (T+${t1}), immediately swap to ${prayName(p2)} 1 tick later (T+${t2}), then back to ${prayName(p1)} after 2 free ticks.`
+        :`1-tick off-tick: Pray ${prayName(p1)} on step-out (T+${t1}), swap to ${prayName(p2)} on T+${t2}, then immediately back to ${prayName(p1)} 1 tick later.`);
+    return{
+      type:is2t?'offtick-2t':'offtick-1t',gap:is2t?2:1,walkOnly:!!walkOnly,setupPos:setupPos||null,
+      fromPos,toPos,directionText:dirText,moveVerb:verb,
+      firstPrayer:p1,sequence:seq,hitSlots:[0,gap],
+      label:is2t?'2-Tick Off-Tick (Easy)':'1-Tick Off-Tick',
+      hint
+    };
+  }
+
+  // Case 3: 3+ styles / heavy multi
+  reps.sort((a,b)=>(a.firstSightTick??99)-(b.firstSightTick??99));
+  let p1=prayFor(reps[0].style);
+  return{
+    type:'multi',gap:0,walkOnly:!!walkOnly,setupPos:setupPos||null,
+    fromPos,toPos,directionText:dirText,moveVerb:verb,
+    firstPrayer:p1,sequence:[p1,p1,p1,p1],hitSlots:[0],
+    label:'Heavy Multi-Style',
+    hint:`3+ styles seeing you at once — prioritize ${prayName(p1)} and burst the lowest-HP mob immediately.`
+  };
 }
 
 function wsPlaceDugMeleer(mob,player,region,mobs){
@@ -2022,7 +2142,7 @@ function wsEvaluateSnapshot(mobs,player,region,settledTick,moveMeta){
       size:m.size,style:m.style,atkSpeed:m.atkSpeed,
       x:m.x,y:m.y,startX:m.startX,startY:m.startY,
       digProgress:hasLOS?0:(m.digProgress||0),
-      hasLOS,firstSightTick:m.firstSightTick,dist,inBowfaRange,secondaryMelee
+      hasLOS,firstSightTick:(m.firstAttackTick??m.firstSightTick),dist,inBowfaRange,secondaryMelee
     };
     snapshotMobs.push(snap);
     if(hasLOS)seeing.push(snap);else trapped.push(snap);
@@ -2058,7 +2178,7 @@ function wsEvaluateSnapshot(mobs,player,region,settledTick,moveMeta){
   };
 }
 
-function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region){
+function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region,walkOnly){
   let mobs=wsCloneMobsForPhase(mobsInput);
   let player={x:fromPos.x,y:fromPos.y,size:1};
   let arrived=(player.x===toPos.x&&player.y===toPos.y);
@@ -2072,26 +2192,52 @@ function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region){
 
   for(let t=1;t<=maxSimTicks;t++){
     tick=t;
+    let wasMoving=!arrived;
+    // Live OSRS step-out order: 1) Player steps/runs, 2) Mobs move, 3) Mobs decrement delay & attack
+    if(!arrived){
+      moveTicks++;
+      let s1=osrsWalkStep(player.x,player.y,toPos.x,toPos.y,region);
+      if(!s1){arrived=true}
+      else{
+        player.x=s1.x;player.y=s1.y;movePath.push({x:player.x,y:player.y});
+        if(player.x===toPos.x&&player.y===toPos.y){arrived=true}
+        else if(!walkOnly){
+          let s2=osrsWalkStep(player.x,player.y,toPos.x,toPos.y,region);
+          if(s2){player.x=s2.x;player.y=s2.y;movePath.push({x:player.x,y:player.y})}
+          if(player.x===toPos.x&&player.y===toPos.y)arrived=true;
+        }
+      }
+    }
     let movedAny=false;
     for(let mob of mobs){
       if(wsMoveMobStep(mob,player,region,mobs))movedAny=true;
     }
-    if(!arrived){
-      // Track per-tick exposure while running
-      let tickFixedStyles=new Set(),tickBigStyles=new Set(),tickBlob=false;
-      for(let mob of mobs){
-        mob.hasLOS=mobHasLOS(region,mob,player);
-        if(mob.hasLOS){
+    let tickFixedStyles=new Set(),tickBigStyles=new Set(),tickBlob=false;
+    let allSeeingFired=true;
+    for(let mob of mobs){
+      mob.attackDelay--;
+      mob.hasLOS=mobHasLOS(region,mob,player);
+      if(mob.hasLOS){
+        if(mob.firstSightTick===null)mob.firstSightTick=t;
+        if(mob.attackDelay<=0){
+          if(mob.firstAttackTick===null)mob.firstAttackTick=t;
+          mob.lastAttackTick=t;
+          mob.attackDelay=mob.atkSpeed;
+        }
+        if(mob.firstAttackTick===null)allSeeingFired=false;
+        if(wasMoving&&!arrived){
           if(mob.type==='blob'){runBlob=true;tickBlob=true}
           else{
             runStyles.add(mob.style);
             tickFixedStyles.add(mob.style);
             if(mob.type==='mager'||mob.type==='ranger'||mob.type==='meleer')tickBigStyles.add(mob.style);
           }
-        }else if(mob.type==='meleer'){
-          mob.digProgress=(mob.digProgress||0)+1;
         }
+      }else if(mob.type==='meleer'){
+        mob.digProgress=(mob.digProgress||0)+1;
       }
+    }
+    if(wasMoving&&!arrived){
       let simulCount=tickFixedStyles.size+(tickBlob?1:0);
       if(simulCount>maxSimulStyles)maxSimulStyles=simulCount;
       if(tickBigStyles.size>maxSimulBig)maxSimulBig=tickBigStyles.size;
@@ -2100,34 +2246,9 @@ function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region){
       else if(tickFixedStyles.size>=2)batConflictTicks++;
       if(tickFixedStyles.size>=2)multiStyleTicks++;
       if(tickBlob&&tickFixedStyles.size>=1)blobMixTicks++;
-      // Player runs up to 2 tiles/tick
-      moveTicks++;
-      let s1=osrsWalkStep(player.x,player.y,toPos.x,toPos.y,region);
-      if(!s1){arrived=true}
-      else{
-        player.x=s1.x;player.y=s1.y;movePath.push({x:player.x,y:player.y});
-        if(player.x===toPos.x&&player.y===toPos.y){arrived=true}
-        else{
-          let s2=osrsWalkStep(player.x,player.y,toPos.x,toPos.y,region);
-          if(s2){player.x=s2.x;player.y=s2.y;movePath.push({x:player.x,y:player.y})}
-          if(player.x===toPos.x&&player.y===toPos.y)arrived=true;
-        }
-      }
-      if(arrived){
-        // Record initial LOS upon arrival
-        for(let mob of mobs){
-          mob.hasLOS=mobHasLOS(region,mob,player);
-          if(mob.hasLOS&&mob.firstSightTick===null)mob.firstSightTick=1;
-        }
-      }
-    }else{
-      let relT=Math.max(1,t-moveTicks);
-      for(let mob of mobs){
-        mob.hasLOS=mobHasLOS(region,mob,player);
-        if(mob.hasLOS&&mob.firstSightTick===null)mob.firstSightTick=relT;
-        else if(!mob.hasLOS&&mob.type==='meleer')mob.digProgress=(mob.digProgress||0)+1;
-      }
-      if(!movedAny){
+    }
+    if(arrived){
+      if(!movedAny&&allSeeingFired){
         idleTicks++;
         if(idleTicks>=2)break;
       }else{
@@ -2149,6 +2270,7 @@ function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region){
   if(runBlob)runExposureStyles.push('blob');
   let ev=wsEvaluateSnapshot(mobs,player,region,settledTick,{moveTicks,movePath,runRisk,runExposureStyles});
   ev.runSafe=runSafe;
+  ev.walkOnly=!!walkOnly;
   ev.bigConflictTicks=bigConflictTicks;
   ev.multiStyleTicks=multiStyleTicks;
   return ev;
@@ -2285,6 +2407,7 @@ function wsPlanSolve(startResult,region){
           movePath:cur.movePath,
           runRisk:cur.runRisk,
           runExposureStyles:cur.runExposureStyles,
+          flickGuide:wsBuildFlickGuide(cur.seeing,{x:cur.movePath.length?cur.movePath[0].x:cur.x,y:cur.movePath.length?cur.movePath[0].y:cur.y},{x:cur.x,y:cur.y},!!cur.walkOnly,cur.setupPos||null),
           killTarget:{id:target.id,type:target.type,letter:target.letter,color:target.color,x:target.x,y:target.y,freeSafespot:cur.seeingCount===0},
           killTicks:adv.killTicks,
           dugDuringKill:adv.dugMeleers.length>0,
@@ -2421,10 +2544,19 @@ function wsPlanSolve(startResult,region){
           baseSteps=[holdStep];
         }
         let candidates=wsGetFollowUpTiles({x:cur.x,y:cur.y},cur.snapshotMobs,region);
-        let safeMoves=[],fallbackMoves=[];
+        let safeMoves=[],fallbackMoves=[],safeSetupTiles=[];
         for(let tile of candidates){
           let distFromCur=chebyshev(cur.x,cur.y,tile.x,tile.y);
-          let moved=wsSimulateMoveAndSettle(cur.snapshotMobs,{x:cur.x,y:cur.y},tile,region);
+          let moved=wsSimulateMoveAndSettle(cur.snapshotMobs,{x:cur.x,y:cur.y},tile,region,false);
+          // Collect nearby safe (0-seeing) alignment tiles behind the current pillar in case we need a stack off-tick
+          if(cur.seeingCount===0&&distFromCur<=3&&moved.seeingCount===0&&moved.runSafe){
+            safeSetupTiles.push(moved);
+          }
+          // If a local step-out (>1 tile away) ended up same-ticked while running, also check walking (1t/tile)
+          if(distFromCur>=2&&distFromCur<=3&&moved.sameTickConflict){
+            let walked=wsSimulateMoveAndSettle(cur.snapshotMobs,{x:cur.x,y:cur.y},tile,region,true);
+            if(walked.stepDanger<moved.stepDanger)moved=walked;
+          }
           let hasTarget=moved.hittableSeeingCount>0||(moved.seeingCount===0&&moved.hittableTrappedCount>0);
           if(!hasTarget)continue;
           // Local moves (<=4 tiles around current pillar) are always considered;
@@ -2438,6 +2570,41 @@ function wsPlanSolve(startResult,region){
           if(a.moveTicks!==b.moveTicks)return a.moveTicks-b.moveTicks;
           return wsCompareResults(a,b);
         });
+        // Behind-pillar stack alignment: if safespotted and best direct step-out is still a tough stack (>=40),
+        // check safely aligning on another tile behind the same pillar first (e.g. middle tile drag off-tick on N/S/W pillar!)
+        if(cur.seeingCount===0&&safeSetupTiles.length>0&&(!scoredMoves.length||scoredMoves[0].stepDanger>=40)){
+          safeSetupTiles.sort((a,b)=>chebyshev(cur.x,cur.y,a.x,a.y)-chebyshev(cur.x,cur.y,b.x,b.y));
+          let triedSetups=safeSetupTiles.slice(0,12);
+          for(let setupEv of triedSetups){
+            let bl=region.blocked;
+            for(let dy=-3;dy<=3;dy++){
+              for(let dx=-3;dx<=3;dx++){
+                let tx=setupEv.x+dx,ty=setupEv.y+dy;
+                if(dx===0&&dy===0)continue;
+                if(tx<ARENA_X_MIN||tx>ARENA_X_MAX||ty<ARENA_Y_MIN||ty>ARENA_Y_MAX)continue;
+                if(bl[(tx<<6)|ty])continue;
+                if(setupEv.snapshotMobs.some(m=>collisionMath(m.x,m.y,m.size,tx,ty,1)))continue;
+                let peek=wsSimulateMoveAndSettle(setupEv.snapshotMobs,{x:setupEv.x,y:setupEv.y},{x:tx,y:ty},region,false);
+                if(peek.sameTickConflict&&Math.max(Math.abs(dx),Math.abs(dy))>=2){
+                  let wPeek=wsSimulateMoveAndSettle(setupEv.snapshotMobs,{x:setupEv.x,y:setupEv.y},{x:tx,y:ty},region,true);
+                  if(wPeek.stepDanger<peek.stepDanger)peek=wPeek;
+                }
+                let hasTarget=peek.hittableSeeingCount>0||(peek.seeingCount===0&&peek.hittableTrappedCount>0);
+                if(!hasTarget)continue;
+                // Tiny +1 preference so direct moves win on exact ties
+                peek.stepDanger+=1;
+                peek.setupPos={x:setupEv.x,y:setupEv.y};
+                peek.setupPath=setupEv.movePath;
+                scoredMoves.push(peek);
+              }
+            }
+          }
+          scoredMoves.sort((a,b)=>{
+            if(a.stepDanger!==b.stepDanger)return a.stepDanger-b.stepDanger;
+            if(a.moveTicks!==b.moveTicks)return a.moveTicks-b.moveTicks;
+            return wsCompareResults(a,b);
+          });
+        }
         // Pick up to BEAM_WIDTH distinct follow-up targets/destinations
         let picked=[],pickedSig=new Set();
         for(let mv of scoredMoves){
@@ -2452,12 +2619,17 @@ function wsPlanSolve(startResult,region){
           let kt=wsPickKillTarget(mv);
           if(!kt)continue;
           let adv=wsAdvanceAfterKill(mv,kt,region);
+          let stepFrom=mv.setupPos||{x:cur.x,y:cur.y};
+          let flickGuide=wsBuildFlickGuide(mv.seeing,stepFrom,{x:mv.x,y:mv.y},mv.walkOnly,mv.setupPos||null);
           let stepObj={
             stepNum:baseSteps.length+1,
             action:'move-kill',
-            x:mv.x,y:mv.y,fromX:cur.x,fromY:cur.y,
+            x:mv.x,y:mv.y,fromX:stepFrom.x,fromY:stepFrom.y,
+            setupPos:mv.setupPos||null,setupPath:mv.setupPath||[],
+            walkOnly:!!mv.walkOnly,
             moveTicks:mv.moveTicks,movePath:mv.movePath,
             runRisk:mv.runRisk,runExposureStyles:mv.runExposureStyles,
+            flickGuide,
             killTarget:{id:kt.id,type:kt.type,letter:kt.letter,color:kt.color,x:kt.x,y:kt.y,freeSafespot:mv.seeingCount===0},
             killTicks:adv.killTicks,
             dugDuringKill:adv.dugMeleers.length>0,
@@ -4613,7 +4785,28 @@ function drawWaveStartSnapshot(res){
   ctx.setLineDash([]);
   ctx.globalAlpha=1;
 
-  // Pass 1b: if this step involves running from a previous tile, draw the cyan run path
+  // Pass 1b: if this step has a safe behind-pillar setup move, draw it in teal first
+  if(step&&step.setupPath&&step.setupPath.length>1){
+    ctx.strokeStyle='rgba(56,217,169,0.85)';
+    ctx.lineWidth=2;
+    ctx.setLineDash([3,3]);
+    ctx.beginPath();
+    for(let i=0;i<step.setupPath.length;i++){
+      let pt=step.setupPath[i];
+      let cx=(pt.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+      let cy=(pt.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+      if(i===0)ctx.moveTo(cx,cy);else ctx.lineTo(cx,cy);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    let sp=step.setupPath[step.setupPath.length-1];
+    ctx.fillStyle='#38d9a9';
+    ctx.beginPath();
+    ctx.arc((sp.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2,(sp.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2,Math.max(3.5,TILE_SIZE*0.22),0,Math.PI*2);
+    ctx.fill();
+  }
+
+  // Pass 1c: if this step involves running/walking from a previous tile, draw the cyan path
   if(step&&step.movePath&&step.movePath.length>1){
     ctx.strokeStyle='rgba(0,229,255,0.85)';
     ctx.lineWidth=2.5;
@@ -5049,6 +5242,32 @@ function wsStepPrayerIconHtml(prayer){
   return `<span class="ws-plan-pray" style="color:#ff6666;font-weight:800;font-size:9px" title="Multi-style flick">FLK</span>`;
 }
 
+function wsFlickGuideHtml(fg){
+  if(!fg)return '';
+  let movesHtml='';
+  if(fg.setupPos){
+    movesHtml=`<div class="ws-flick-moves"><div><span class="step-safe">1. Align safely</span> at <strong>(${fg.setupPos.x}, ${fg.setupPos.y})</strong> behind pillar</div><div><span class="step-dir">2. ${htmlEscape(fg.moveVerb)} ${htmlEscape(fg.directionText)}</span> → <strong>(${fg.toPos.x}, ${fg.toPos.y})</strong></div></div>`;
+  }else if(fg.fromPos&&(fg.fromPos.x!==fg.toPos.x||fg.fromPos.y!==fg.toPos.y)){
+    movesHtml=`<div class="ws-flick-moves"><span class="step-dir">${htmlEscape(fg.moveVerb)} ${htmlEscape(fg.directionText)}</span> from (${fg.fromPos.x}, ${fg.fromPos.y}) → <strong>(${fg.toPos.x}, ${fg.toPos.y})</strong></div>`;
+  }
+  let stripHtml='';
+  if(fg.sequence&&fg.sequence.length===4&&fg.type!=='same-tick'&&fg.type!=='bat-mix'&&fg.type!=='multi'){
+    let hitSet=new Set(fg.hitSlots||[]);
+    stripHtml='<div class="ws-flick-strip">'+fg.sequence.map((p,i)=>{
+      let isHit=hitSet.has(i);
+      let img=PRAYER_IMG_DATA[p]?`<img src="${PRAYER_IMG_DATA[p]}" alt="${p}">`:'';
+      return `<div class="ws-flick-slot${isHit?' hit':''}">${img}<span>T${i+1}${isHit?' ●':''}</span></div>`;
+    }).join('')+'</div>';
+  }
+  let sameCls=(fg.type==='same-tick'||fg.type==='multi')?' same-tick':'';
+  return `<div class="ws-flick-box${sameCls}">
+    <div class="ws-flick-head"><span>Stack Step-Out &amp; Flick Guide</span><span>${htmlEscape(fg.label)}</span></div>
+    ${movesHtml}
+    ${stripHtml}
+    <div class="ws-flick-hint">${htmlEscape(fg.hint)}</div>
+  </div>`;
+}
+
 function wsPrayerSummaryHtml(res){
   let p=res.recommendedPrayer;
   if(p==='none'){
@@ -5106,8 +5325,12 @@ function showWaveStartDetail(x,y){
         moveSub=`Wait ~${s.waitTicks}t at (${s.x},${s.y}) for dig`;
       }else if(s.stepNum===1){
         moveSub=`Start (${s.x},${s.y})`;
+      }else if(s.setupPos){
+        let dir=wsDirectionText(s.setupPos.x,s.setupPos.y,s.x,s.y);
+        moveSub=`Align (${s.setupPos.x},${s.setupPos.y}) → ${s.walkOnly?'Walk':'Run'} ${dir}`;
       }else if(s.moveTicks>0){
-        moveSub=`Run → (${s.x},${s.y}) · ${s.moveTicks}t${s.runRisk>0?` (+${s.runRisk} run)`:''}`;
+        let dir=wsDirectionText(s.fromX,s.fromY,s.x,s.y);
+        moveSub=`${s.walkOnly?'Walk':'Run'} ${dir} → (${s.x},${s.y}) · ${s.moveTicks}t${s.runRisk>0?` (+${s.runRisk} run)`:''}`;
       }else{
         moveSub=`Stay (${s.x},${s.y})`;
       }
@@ -5204,6 +5427,8 @@ function showWaveStartDetail(x,y){
 
   let stepLabel=activeStep?`Step ${activeStep.stepNum} (${view.x}, ${view.y})`:`Start (${res.x}, ${res.y})`;
   let totalStepScore=activeStep?activeStep.stepDanger:res.score;
+  let flickGuide=activeStep?activeStep.flickGuide:wsBuildFlickGuide(res.seeing,{x:res.x,y:res.y},{x:res.x,y:res.y},false,null);
+  let flickHtml=wsFlickGuideHtml(flickGuide);
 
   dp.innerHTML=`
     <div class="ws-header-row">
@@ -5214,6 +5439,7 @@ function showWaveStartDetail(x,y){
       </div>
     </div>
     ${wsPrayerSummaryHtml(view)}
+    ${flickHtml}
     <div class="ws-view-bar">
       <button type="button" class="btn btn-secondary${waveStartView==='settled'?' active-view':''}" onclick="setWaveStartView('settled')">SETTLED</button>
       <button type="button" class="btn btn-secondary${waveStartView==='initial'?' active-view':''}" onclick="setWaveStartView('initial')">INITIAL</button>

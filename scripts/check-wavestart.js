@@ -203,6 +203,25 @@ assert(sMagerMeleeAdj.score >= 55 && sMagerMeleeAdj.tier === 'bad' && sMagerMele
 assert(sBlobPlusRanger.score < sMagerMeleeAdj.score,
   'Blob+Ranger (' + sBlobPlusRanger.score + ') beats eating unprayable max-52 Mager melees (' + sMagerMeleeAdj.score + ')');
 
+// 13. North & South pillar stack off-tick solver + flick guide
+const nStackStart = wsEvaluateSnapshot(
+  [hlCreateMob('ranger', 18, 11, 1), hlCreateMob('mager', 18, 15, 2)],
+  {x:18, y:5, size:1}, fullRegion, 0, null
+);
+const nPlan = wsPlanSolve(nStackStart, fullRegion);
+const nStep2 = nPlan.steps[1];
+assert(nStep2 && nStep2.flickGuide && (nStep2.flickGuide.type === 'offtick-1t' || nStep2.flickGuide.type === 'offtick-2t'),
+  'North pillar R+M stack finds clean off-tick (' + (nStep2 && nStep2.flickGuide && nStep2.flickGuide.label) + ', setup=' + JSON.stringify(nStep2 && nStep2.setupPos) + ' -> ' + (nStep2 && nStep2.x + ',' + nStep2.y) + ')');
+
+const sStackStart = wsEvaluateSnapshot(
+  [hlCreateMob('ranger', 11, 21, 1), hlCreateMob('mager', 11, 18, 2)],
+  {x:11, y:25, size:1}, fullRegion, 0, null
+);
+const sPlan = wsPlanSolve(sStackStart, fullRegion);
+const sStep2 = sPlan.steps[1];
+assert(sStep2 && sStep2.flickGuide && (sStep2.flickGuide.type === 'offtick-1t' || sStep2.flickGuide.type === 'offtick-2t'),
+  'South pillar R+M stack finds clean off-tick (' + (sStep2 && sStep2.flickGuide && sStep2.flickGuide.label) + ', setup=' + JSON.stringify(sStep2 && sStep2.setupPos) + ' -> ' + (sStep2 && sStep2.x + ',' + sStep2.y) + ')');
+
 globalThis.__tests = tests;
 `;
 
