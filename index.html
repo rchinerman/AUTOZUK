@@ -228,6 +228,16 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
 .ws-canvas-pill.show{display:flex}
 .ws-canvas-pill .btn{padding:3px 7px;font-size:9px;letter-spacing:.5px}
 .ws-canvas-pill .btn.active-view{background:var(--accent);color:#fff}
+.ws-watch-controls{display:none;align-items:center;gap:4px}
+.ws-watch-controls.show{display:inline-flex}
+.ws-watch-banner{display:none;width:100%;max-width:696px;padding:5px 8px;margin-bottom:4px;background:var(--panel);border:1px solid #00e5ff44;border-left:3px solid #00e5ff;border-radius:6px;font-family:'JetBrains Mono',monospace;font-size:10px;gap:6px;flex-direction:column}
+.ws-watch-banner.show{display:flex}
+.ws-watch-row{display:flex;align-items:center;gap:7px;min-width:0}
+.ws-watch-step-pill{padding:1px 6px;border-radius:4px;background:#00e5ff20;border:1px solid #00e5ff55;color:#7cd8ff;font-size:9px;font-weight:800;letter-spacing:.6px;flex-shrink:0}
+.ws-watch-caption{color:var(--text);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.ws-watch-meta{color:var(--text-dim);font-size:9px;flex-shrink:0}
+.ws-watch-scrub{width:100%;height:5px;border-radius:3px;background:var(--bg);border:1px solid var(--panel-border);cursor:pointer;overflow:hidden;position:relative}
+.ws-watch-scrub-fill{height:100%;background:linear-gradient(90deg,#00e5ff,var(--accent));transition:width .12s linear}
 .ws-plan-list{display:flex;flex-direction:column;gap:4px;margin-top:4px}
 .ws-plan-step{display:flex;align-items:center;gap:6px;padding:6px 7px;background:var(--bg);border:1px solid var(--panel-border);border-radius:6px;cursor:pointer;text-align:left;width:100%;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text);transition:border-color .12s,background .12s}
 .ws-plan-step:hover{border-color:var(--accent-dim);background:#ffffff06}
@@ -412,12 +422,20 @@ dialog.ws-weights-dialog::backdrop{background:#05050bdd;overflow:hidden;overscro
           <span id="wsCanvasLabel">Snapshot:</span>
           <button type="button" class="btn btn-secondary active-view" id="wsBtnSettled" onclick="setWaveStartView('settled')">SETTLED</button>
           <button type="button" class="btn btn-secondary" id="wsBtnInitial" onclick="setWaveStartView('initial')">INITIAL</button>
-          <button type="button" class="btn btn-secondary" id="wsBtnWatch" onclick="watchWaveStartMovement()" title="Animate mobs walking to settled positions">▶ WATCH</button>
-          <button type="button" class="btn btn-secondary" id="wsBtnReplay" style="display:none" onclick="watchWaveStartMovement()" title="Replay wave-start movement">↻ REPLAY</button>
-          <button type="button" class="btn btn-primary" id="wsBtnBackToPlan" style="display:none" onclick="exitWaveStartWatch()" title="Return to Solve Plan & snapshot">← BACK TO PLAN</button>
+          <button type="button" class="btn btn-secondary" id="wsBtnWatch" onclick="watchWaveStartMovement()" title="Step through and animate the solve plan">▶ WATCH</button>
+          <span class="ws-watch-controls" id="wsWatchControls">
+            <button type="button" class="btn btn-secondary" id="wsWatchPrevStep" onclick="wsWatchJumpStep(-1)" title="Previous step (Shift+←)">⏮</button>
+            <button type="button" class="btn btn-secondary" id="wsWatchPrevTick" onclick="wsWatchStepTick(-1)" title="Previous tick (←)">◀</button>
+            <button type="button" class="btn btn-primary" id="wsWatchPlayBtn" onclick="wsWatchTogglePlay()" title="Play / Pause (Space)">⏸ PAUSE</button>
+            <button type="button" class="btn btn-secondary" id="wsWatchNextTick" onclick="wsWatchStepTick(1)" title="Next tick (→)">▶</button>
+            <button type="button" class="btn btn-secondary" id="wsWatchNextStep" onclick="wsWatchJumpStep(1)" title="Next step (Shift+→)">⏭</button>
+            <button type="button" class="btn btn-secondary" id="wsWatchSpeedBtn" onclick="wsWatchCycleSpeed()" title="Playback speed (1x = OSRS 0.6s/tick)">1x</button>
+          </span>
+          <button type="button" class="btn btn-primary" id="wsBtnBackToPlan" style="display:none" onclick="exitWaveStartWatch()" title="Return to Solve Plan & snapshot (Esc)">← BACK TO PLAN</button>
         </div>
         <button class="btn btn-secondary" id="compassBtn" onclick="toggleCompass()" style="margin-left:auto;padding:4px 8px;font-size:11px;font-weight:800;letter-spacing:1px;min-width:28px" title="Camera facing direction">S</button>
       </div>
+      <div class="ws-watch-banner" id="wsWatchBanner"></div>
       <canvas id="grid" width="580" height="600"></canvas>
       <!-- Prayer sequence icons below grid -->
       <div id="prayerStrip" style="display:none;margin-top:4px;justify-content:center;align-items:center;gap:6px;padding:4px 0;font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim)"></div>
@@ -3124,6 +3142,271 @@ function wsPlanSolve(startResult,region){
   };
 }
 
+// =====================================================
+// WAVE START WATCH PLAYBACK TIMELINE BUILDER
+// =====================================================
+function wsBuildWatchFrames(res,parsed,region){
+  if(!res||!parsed||!region)return[];
+  let frames=[];
+  let steps=(res.plan&&res.plan.steps&&res.plan.steps.length)?res.plan.steps:null;
+  let totalSteps=steps?steps.length:1;
+
+  function snapMobsList(mobs,player){
+    return mobs.map(m=>({
+      id:m.id,type:m.type,letter:MOB_DEFS[m.type].letter,color:MOB_DEFS[m.type].color,
+      size:m.size,x:m.x,y:m.y,
+      hasLOS:mobHasLOS(region,m,player)
+    }));
+  }
+  function pushFrame(f){
+    frames.push({...f,idx:frames.length,totalSteps});
+  }
+
+  // --- STEP 1: Wave spawn -> settle (supports both Freeze-and-Run and Stationary starts) ---
+  let step0=steps?steps[0]:null;
+  let mobs=wsBuildInitialMobs(parsed);
+  let player=res.isFreezeStart&&res.castPos
+    ?{x:res.castPos.x,y:res.castPos.y,size:1}
+    :{x:res.x,y:res.y,size:1};
+
+  pushFrame({
+    stepIdx:0,stepNum:1,relTick:0,phase:'spawn',
+    player:{x:player.x,y:player.y},
+    mobs:snapMobsList(mobs,player),
+    castPos:res.isFreezeStart?res.castPos:null,
+    isCastTick:false,
+    movePath:res.isFreezeStart?(res.freezeMovePath||[]):[],
+    setupPath:[],
+    killTarget:null,
+    prayer:res.isFreezeStart?res.castPrayer:res.recommendedPrayer,
+    caption:res.isFreezeStart
+      ?`Wave spawns — stand on (${res.castPos.x},${res.castPos.y}) to cast Ice Barrage`
+      :`Wave spawns — standing on (${res.x},${res.y})`
+  });
+
+  if(res.isFreezeStart&&res.castPos){
+    let arrived=(player.x===res.x&&player.y===res.y);
+    let maxT=Math.max(2,Math.min(35,(res.settledTick||1)+1));
+    let idle=0;
+    for(let t=1;t<=maxT;t++){
+      let movingNow=false;
+      if(t>=2&&!arrived){
+        movingNow=true;
+        let s1=osrsWalkStep(player.x,player.y,res.x,res.y,region);
+        if(!s1)arrived=true;
+        else{
+          player.x=s1.x;player.y=s1.y;
+          if(player.x===res.x&&player.y===res.y)arrived=true;
+          else{
+            let s2=osrsWalkStep(player.x,player.y,res.x,res.y,region);
+            if(s2){player.x=s2.x;player.y=s2.y}
+            if(player.x===res.x&&player.y===res.y)arrived=true;
+          }
+        }
+      }
+      let movedAny=false;
+      for(let m of mobs)if(wsMoveMobStep(m,player,region,mobs))movedAny=true;
+      let cap=t===1
+        ?`❄ T+1: Cast Ice Barrage on Nibblers from (${res.castPos.x},${res.castPos.y})`
+        :(movingNow?`T+${t}: Run to (${res.x},${res.y})`:`T+${t}: Mobs settling behind pillar`);
+      pushFrame({
+        stepIdx:0,stepNum:1,relTick:t,phase:t===1?'cast':(movingNow?'move':'settle'),
+        player:{x:player.x,y:player.y},
+        mobs:snapMobsList(mobs,player),
+        castPos:res.castPos,
+        isCastTick:t===1,
+        movePath:res.freezeMovePath||[],
+        setupPath:[],
+        killTarget:null,
+        prayer:t===1?res.castPrayer:res.recommendedPrayer,
+        caption:cap
+      });
+      if(arrived&&t>=2){
+        if(!movedAny){idle++;if(idle>=1)break}else idle=0;
+      }
+    }
+  }else{
+    let maxT=Math.max(1,Math.min(35,res.settledTick||1));
+    let idle=0;
+    for(let t=1;t<=maxT;t++){
+      let movedAny=false;
+      for(let m of mobs)if(wsMoveMobStep(m,player,region,mobs))movedAny=true;
+      pushFrame({
+        stepIdx:0,stepNum:1,relTick:t,phase:'settle',
+        player:{x:player.x,y:player.y},
+        mobs:snapMobsList(mobs,player),
+        castPos:null,isCastTick:false,movePath:[],setupPath:[],
+        killTarget:null,
+        prayer:res.recommendedPrayer,
+        caption:`T+${t}: Mobs settling around (${res.x},${res.y})`
+      });
+      if(!movedAny){idle++;if(idle>=1)break}else idle=0;
+    }
+  }
+
+  let s1Mobs=(step0&&step0.snapshotMobs)?step0.snapshotMobs:res.snapshotMobs;
+  let s1Kill=step0?step0.killTarget:null;
+  let s1Cap=s1Kill
+    ?`Step 1: Kill ${WAVE_START_MOB_NAMES[s1Kill.type]}${s1Kill.freeSafespot?' (free)':s1Kill.trappedTarget?' (trapped)':''} (~${step0.killTicks}t)`
+    :(step0&&step0.action==='start-hold'?'Step 1: Hold full safespot':'Settled — ready to fight');
+  pushFrame({
+    stepIdx:0,stepNum:1,relTick:res.settledTick||0,phase:s1Kill?'kill':'hold',
+    player:{x:res.x,y:res.y},
+    mobs:s1Mobs.map(m=>({id:m.id,type:m.type,letter:m.letter,color:m.color,size:m.size,x:m.x,y:m.y,hasLOS:m.hasLOS})),
+    castPos:res.isFreezeStart?res.castPos:null,
+    isCastTick:false,
+    movePath:res.isFreezeStart?(res.freezeMovePath||[]):[],
+    setupPath:[],
+    killTarget:s1Kill,
+    prayer:step0?step0.recommendedPrayer:res.recommendedPrayer,
+    caption:s1Cap
+  });
+
+  if(!steps||steps.length<=1){
+    if(res.plan&&res.plan.solved&&s1Kill){
+      pushFrame({
+        stepIdx:0,stepNum:1,relTick:0,phase:'clear',
+        player:{x:res.x,y:res.y},mobs:[],castPos:null,isCastTick:false,
+        movePath:[],setupPath:[],killTarget:null,prayer:'none',
+        caption:'Wave cleared!'
+      });
+    }
+    return frames;
+  }
+
+  // --- STEPS 2..N ---
+  for(let i=1;i<steps.length;i++){
+    let prev=steps[i-1],cur=steps[i];
+    let alivePrev=prev.snapshotMobs.filter(m=>!prev.killTarget||m.id!==prev.killTarget.id);
+    let simMobs=wsCloneMobsForPhase(alivePrev);
+    let p={x:prev.x,y:prev.y,size:1};
+    let stepTick=0;
+
+    if(cur.action==='wait-dig-kill'){
+      pushFrame({
+        stepIdx:i,stepNum:cur.stepNum,relTick:0,phase:'wait',
+        player:{x:p.x,y:p.y},
+        mobs:snapMobsList(simMobs,p),
+        castPos:null,isCastTick:false,movePath:[],setupPath:[],
+        killTarget:null,prayer:'none',
+        caption:`Step ${cur.stepNum}: Wait behind pillar (~${cur.waitTicks}t) for Meleer to dig`
+      });
+    }else{
+      if(prev.killTarget&&simMobs.length>0&&!cur.setupPos&&(!cur.moveTicks||cur.moveTicks===0)){
+        for(let rt=1;rt<=12;rt++){
+          let movedAny=false;
+          for(let m of simMobs)if(wsMoveMobStep(m,p,region,simMobs))movedAny=true;
+          if(!movedAny)break;
+          stepTick++;
+          pushFrame({
+            stepIdx:i,stepNum:cur.stepNum,relTick:stepTick,phase:'settle',
+            player:{x:p.x,y:p.y},
+            mobs:snapMobsList(simMobs,p),
+            castPos:null,isCastTick:false,movePath:[],setupPath:[],
+            killTarget:null,prayer:cur.recommendedPrayer,
+            caption:`Step ${cur.stepNum}: Mobs re-settling after ${WAVE_START_MOB_NAMES[prev.killTarget.type]} dies`
+          });
+        }
+      }
+      if(cur.setupPos&&cur.setupPath&&cur.setupPath.length>1){
+        let arrivedSetup=false;
+        for(let st=1;st<=10&&!arrivedSetup;st++){
+          let s1=osrsWalkStep(p.x,p.y,cur.setupPos.x,cur.setupPos.y,region);
+          if(!s1)arrivedSetup=true;
+          else{
+            p.x=s1.x;p.y=s1.y;
+            if(p.x===cur.setupPos.x&&p.y===cur.setupPos.y)arrivedSetup=true;
+            else{
+              let s2=osrsWalkStep(p.x,p.y,cur.setupPos.x,cur.setupPos.y,region);
+              if(s2){p.x=s2.x;p.y=s2.y}
+              if(p.x===cur.setupPos.x&&p.y===cur.setupPos.y)arrivedSetup=true;
+            }
+          }
+          for(let m of simMobs)wsMoveMobStep(m,p,region,simMobs);
+          stepTick++;
+          pushFrame({
+            stepIdx:i,stepNum:cur.stepNum,relTick:stepTick,phase:'setup',
+            player:{x:p.x,y:p.y},
+            mobs:snapMobsList(simMobs,p),
+            castPos:null,isCastTick:false,movePath:cur.movePath||[],setupPath:cur.setupPath||[],
+            killTarget:null,prayer:'none',
+            caption:`Step ${cur.stepNum}: Align safely behind pillar to (${cur.setupPos.x},${cur.setupPos.y})`
+          });
+        }
+      }
+      if(cur.moveTicks>0&&cur.movePath&&cur.movePath.length>1){
+        let arrivedMove=false;
+        let dir=wsDirectionText(cur.fromX,cur.fromY,cur.x,cur.y);
+        let verb=cur.walkOnly?'Walk':'Run';
+        for(let mt=1;mt<=20&&!arrivedMove;mt++){
+          let s1=osrsWalkStep(p.x,p.y,cur.x,cur.y,region);
+          if(!s1)arrivedMove=true;
+          else{
+            p.x=s1.x;p.y=s1.y;
+            if(p.x===cur.x&&p.y===cur.y)arrivedMove=true;
+            else if(!cur.walkOnly){
+              let s2=osrsWalkStep(p.x,p.y,cur.x,cur.y,region);
+              if(s2){p.x=s2.x;p.y=s2.y}
+              if(p.x===cur.x&&p.y===cur.y)arrivedMove=true;
+            }
+          }
+          for(let m of simMobs)wsMoveMobStep(m,p,region,simMobs);
+          stepTick++;
+          pushFrame({
+            stepIdx:i,stepNum:cur.stepNum,relTick:stepTick,phase:'move',
+            player:{x:p.x,y:p.y},
+            mobs:snapMobsList(simMobs,p),
+            castPos:null,isCastTick:false,movePath:cur.movePath||[],setupPath:cur.setupPath||[],
+            killTarget:null,prayer:cur.recommendedPrayer,
+            caption:`Step ${cur.stepNum}: ${verb} ${dir} → (${cur.x},${cur.y})`
+          });
+        }
+        for(let rt=1;rt<=10;rt++){
+          let movedAny=false;
+          for(let m of simMobs)if(wsMoveMobStep(m,p,region,simMobs))movedAny=true;
+          if(!movedAny)break;
+          stepTick++;
+          pushFrame({
+            stepIdx:i,stepNum:cur.stepNum,relTick:stepTick,phase:'settle',
+            player:{x:p.x,y:p.y},
+            mobs:snapMobsList(simMobs,p),
+            castPos:null,isCastTick:false,movePath:cur.movePath||[],setupPath:cur.setupPath||[],
+            killTarget:null,prayer:cur.recommendedPrayer,
+            caption:`Step ${cur.stepNum}: Mobs settling around (${cur.x},${cur.y})`
+          });
+        }
+      }
+    }
+
+    let kt=cur.killTarget;
+    let killCap=kt
+      ?`Step ${cur.stepNum}: Kill ${WAVE_START_MOB_NAMES[kt.type]}${kt.freeSafespot?' (free)':kt.trappedTarget?' (trapped)':''} (~${cur.killTicks}t)${cur.dugDuringKill?' · ⚠ DIG':''}`
+      :`Step ${cur.stepNum}: Hold (${cur.x},${cur.y})`;
+    pushFrame({
+      stepIdx:i,stepNum:cur.stepNum,relTick:stepTick,phase:'kill',
+      player:{x:cur.x,y:cur.y},
+      mobs:cur.snapshotMobs.map(m=>({id:m.id,type:m.type,letter:m.letter,color:m.color,size:m.size,x:m.x,y:m.y,hasLOS:m.hasLOS})),
+      castPos:null,isCastTick:false,
+      movePath:cur.movePath||[],setupPath:cur.setupPath||[],
+      killTarget:kt,
+      prayer:cur.recommendedPrayer,
+      caption:killCap
+    });
+  }
+
+  if(res.plan&&res.plan.solved){
+    let last=steps[steps.length-1];
+    pushFrame({
+      stepIdx:steps.length-1,stepNum:steps.length,relTick:0,phase:'clear',
+      player:{x:last.x,y:last.y},
+      mobs:[],castPos:null,isCastTick:false,movePath:[],setupPath:[],
+      killTarget:null,prayer:'none',
+      caption:'Wave cleared!'
+    });
+  }
+  return frames;
+}
+
 function wsComparePlannedResults(a,b){
   if(!b)return -1;
   if(!a)return 1;
@@ -3655,6 +3938,8 @@ let waveStartSelected=null, waveStartAdhocResult=null;
 let waveStartView='settled'; // 'settled' | 'initial'
 let waveStartActiveStep=0; // 0-indexed step into active result's solve plan
 let waveStartWatchStopTick=null;
+const WS_WATCH_SPEEDS=[{label:'0.5x',ms:1000},{label:'1x',ms:600},{label:'2x',ms:300}];
+let wsWatch={active:false,frames:[],idx:0,playing:false,timer:null,speedIdx:1};
 const FLOOR_RAW='311d25,2f1c24,301b22,311c24,311c22,301a20,301a1f,311b20,301b20,301b20,301c21,301c21,301c23,301c23,301c23,301c23,2f1c23,2e1b22,301d23,301c22,321e24,2c171d,311b21,311b21,321c23,321c23,311c22,301c21,2f1c23|2e1b23,2e1b23,2e1b22,311c23,311c22,301b21,311b20,311c21,311b20,311c21,311c22,311d23,301d24,311d24,311d24,311d24,321f26,301c23,2d1a20,2d1a20,321d23,301c21,321d23,311c22,311c22,311c22,301c21,301c21,2f1c23|2d1b23,301d25,301e24,301c23,2f1c21,301c21,311d21,311d21,321e23,321e23,331e23,331f24,332025,332026,332026,332026,342229,332127,301e23,311e24,311d23,311e24,311c22,311c22,301c21,301c21,301c21,301c21,2f1c23|2c1b23,2e1d25,2f1e25,2e1c22,2d1b20,301c22,321f23,331e23,352125,352125,362226,372227,362327,372428,372428,362429,342328,332329,342429,352328,301e23,301d23,2c181e,301b21,301b21,301b21,301c21,301c21,301c23|2c1b23,2d1d24,2d1d24,2c1b21,2d1c21,311e24,342125,352226,362327,372426,382529,39262a,39272a,3a272b,39282b,38282b,3b2b2f,322327,332327,332327,36252a,37252a,321e24,342127,301c21,301c21,301c21,301c21,301c21|2f2027,2e1e26,2d1e25,2f1f25,302025,312124,332225,362326,382628,392728,3b2829,3c2a2b,3d2b2b,3d2b2c,3d2b2c,3c2c2d,36282a,1d1014,1a0c14,1c0d14,302024,332327,2e1c21,2f1c21,301d23,311d23,311c22,301c21,301c21|291b22,26181f,281a20,302126,342429,342327,342326,382628,3c2a2b,3d2c2b,3e2d2c,402f2e,41302e,41302e,41302e,3f312f,3e3232,1a0d14,160b14,180b14,38292c,3b2b2e,36262a,362329,321e24,311e24,301d23,2f1c21,2e1b21|1a0d14,170b14,1d1016,2b1d22,34262a,362629,382829,3c2c2c,3f2e2d,402f2d,42312e,433230,443430,443430,443430,433431,403432,170d14,170c14,180c14,3b2d2f,38292c,362529,342429,322025,321e24,301d23,2f1c21,2e1b21|180b14,160b14,1a0c14,302326,36272a,392a2c,372727,3e2e2e,40312e,42332f,443630,463731,483932,493b34,493a32,473a32,453a34,423834,413532,3e3330,3e302f,3b2c2d,38282b,362529,352328,332126,311e24,2f1c21,2e1b21|190b14,180b14,1c0f14,2e2125,362729,3b2c2d,3c2c2b,433330,443430,463730,493a32,4a3c33,4c3e35,4d4035,4d4035,4b3e35,483e35,463c35,443933,423632,413330,3e2f2f,3b2b2c,38272a,362428,342227,321e24,301c22,2f1c21|2f2026,2f2026,302126,38292c,3a2b2c,3d2e2e,3e2e2c,43332f,483932,4a3c33,4d4035,4f4236,514438,524639,524639,514537,4d4337,4b4136,493e35,463a32,443731,413230,3d2d2e,3c2a2c,38262a,362327,332025,311d23,301c22|312128,322329,35252a,39292c,3b2b2c,3f302d,43332f,473831,4b3d34,4e3f34,514437,534739,554a3a,574c3b,574c3b,554b3a,524839,504637,4c4235,4a3d34,473931,433430,41302e,3d2c2c,3b282b,382529,342127,321e24,301d23|2d1c23,312125,362629,382829,3c2c2c,42312e,483732,4a3b33,4d3f35,514336,54483a,584c3b,5a4f3c,5b523e,5b523e,59503c,574d3a,554939,514637,4d4133,4a3c32,473630,42312f,3f2d2d,3c292b,39272b,362228,321f25,301e23|332126,352528,3c2b2e,3c2a2c,402f2e,42312d,483831,4a3a31,504236,544639,584c3b,5c513e,5e5440,5f5740,5f5740,5d553f,5d523d,5a4e3b,554938,514336,4d3e32,493931,44332f,412f2f,3d2a2c,3a272b,362327,332025,311e24|311e24,322024,39272a,3a2829,412f2e,42302c,493932,4c3c32,524437,56493a,5a4e3c,5e533f,605741,635a43,625a42,605841,5f553e,5d513c,584c39,544535,4f3f33,4a3931,46342f,42302f,3d2b2c,3b282b,362327,332025,311f25|362329,362327,3c292c,3b292a,43312f,41312c,4a3933,4c3d33,524437,564a39,5b503d,5e5540,625943,645c44,635d44,625a42,605640,5e513d,594c3a,544636,4f3f33,4a3a31,45342f,42312e,3d2b2c,3b282a,362327,332025,321e25|342125,362327,39272a,3d2b2c,402f2e,433431,483934,4b3e34,53463a,534838,5c5140,5e5541,625943,625a42,645e45,635b44,605542,5d513f,584c3b,534638,4e3f34,493a32,44352f,42312e,3d2c2b,3a282a,362327,332024,321e24|332125,362326,38272a,3c2b2b,3e2e2e,433330,473933,4a3d35,504439,55493c,564c3c,5f5543,5d5440,675e48,615a42,5f5741,5f5442,5c5040,574a3c,524638,4d4035,483b32,44352f,41322f,3d2c2b,3a282a,362327,332024,331e24|322024,352226,382629,3b292a,3e2e2d,42322f,463833,493c34,4f4239,54483c,554b3c,5d5342,5a523f,605744,5d543f,5e5540,5c5140,594d3d,55483a,504337,4c3e35,483932,433430,40312e,3c2b2a,39282a,362327,332024,321e24|322024,342225,372629,3b292a,3d2d2c,41312f,463632,483934,4d3f37,4f4337,564a3d,574c3d,5b5141,544c3a,584f3c,5c5240,584c3c,55493b,514437,4d4035,4a3b34,463730,41322e,3e2f2c,3b292a,392729,362326,322024,321d23|321f23,342125,362527,39282a,3c2b2b,3f2f2e,433431,463833,463830,4d4138,4f4239,4e4437,564c3d,5b5142,574d3e,53493a,53473a,514438,4e4036,4a3c33,473831,43342f,41302d,3e2d2b,3a2829,372627,342225,321f23,301d23|311e23,332024,352326,382628,3a282a,3e2c2d,41312f,433431,483a35,493c34,221514,170b14,1c0f14,4c4136,51463a,53473b,4f4237,4d4035,4a3c33,483931,453630,42322e,3f2e2c,3c2b2a,382628,362427,332024,311d23,301c23|301d21,321f23,342125,362326,382628,3b292a,3e2e2d,41312f,423330,463833,1a0b14,160b14,180b14,50433b,4a3e35,493d34,4a3d34,493b33,473831,443630,43322e,402f2c,3c2b2a,392829,372427,342226,321f23,301c22,2f1c23|2f1c20,311e22,332024,352226,362527,39282a,3c2c2c,3e2e2e,413130,423230,1c0d14,1a0b14,1e1014,483b35,443730,483934,473831,463730,43342f,41322e,402f2c,3d2c2a,392829,372527,362327,332125,311e24,2f1c21,2e1b22|301d21,301d21,311e22,332024,352326,382628,3b292b,3c2b2b,3d2d2e,3e2e2e,413130,423331,433431,433431,433431,423430,42332f,43322e,41302e,3f2e2c,3c2b2a,392829,382527,372427,332024,321e24,301d24,2f1c23,2e1b22|2f1c21,2f1c20,301d21,321f23,332125,362527,38272a,39282a,3b2b2c,3c2c2c,3d2d2e,3f2f2f,403030,3f312f,3f312f,3f302e,402f2d,3f2e2c,3e2d2c,3c2b2a,392829,372627,362326,342226,321e24,311e24,301d24,2f1c23,2e1b22|2e1b22,2e1b21,2f1c21,301d23,321e24,332125,352327,362527,382629,392729,3b292b,3b2b2c,3c2c2d,3c2c2c,3c2c2c,3c2c2c,3c2b2b,3c2a2a,3b2829,392629,372528,352226,332125,321f25,301d23,301d24,301c24,2f1c24,2f1c23|2e1b22,2e1b22,2e1b22,2f1c21,301d23,311e24,322025,322024,352327,362427,372629,382729,382829,38282a,382829,392729,392629,382628,372527,362327,342226,332025,321e24,311e25,2f1c23,2f1c23,2f1c24,2f1c24,2f1c23|2f1c24,2f1c23,2f1c23,2f1c23,301c23,301d23,311d23,311e23,332024,332124,342225,352326,362426,362426,362426,362426,362326,372226,362125,342025,322024,311e24,301d24,301c24,2e1b23,2e1b23,2f1c24,2f1c24,301c24|301c24,2f1c24,2f1c23,2f1c23,2f1c23,301c23,301c22,301d23,311e23,321f23,322023,322124,332123,332123,332123,332123,352125,342024,331f24,321e23,301d23,301c22,2f1c24,2e1b23,2f1c24,2f1c24,2f1c24,2f1c24,2f1c24'.split('|').map(r=>r.split(',').map(c=>'#'+c));
 function drawFlipText(t,x,y){if(facingSouth){ctx.save();ctx.translate(x,y);ctx.scale(-1,-1);ctx.fillText(t,0,0);ctx.restore()}else ctx.fillText(t,x,y)}
 function drawHealthBar(bx,byAbove,byBelow,bw,pct){
@@ -4325,9 +4610,10 @@ function render(){
     }
   }
 
-  let showingWsSettled=!sim&&appMode==='wavestart'&&!!activeWsResult&&waveStartView==='settled';
+  let showingWsWatch=!sim&&appMode==='wavestart'&&wsWatch.active&&wsWatch.frames.length>0;
+  let showingWsSettled=!sim&&!showingWsWatch&&appMode==='wavestart'&&!!activeWsResult&&waveStartView==='settled';
 
-  if(!sim&&!showingWsSettled&&((appMode==='autozuk'&&(!autozukMode||practiceState.open))||appMode==='wavestart')){
+  if(!sim&&!showingWsSettled&&!showingWsWatch&&((appMode==='autozuk'&&(!autozukMode||practiceState.open))||appMode==='wavestart')){
     let practicePreview=practiceState.open&&practiceState.tick<15;
     for(let pm of previewMobs){let s=pm.size;ctx.globalAlpha=practicePreview?0.28:0.7;
       ctx.fillStyle=pm.color;ctx.fillRect((pm.x-ARENA_X_MIN)*TILE_SIZE+1,(pm.y-(s-1)-ARENA_Y_MIN)*TILE_SIZE+1,s*TILE_SIZE-2,s*TILE_SIZE-2);
@@ -4369,12 +4655,14 @@ function render(){
       drawHealthBar(bx,py-4,py+TILE_SIZE+1,bw,Math.max(0,p.hp/p.maxHp))}
   }
 
-  // Wave Start settled snapshot rendering
-  if(showingWsSettled){
+  // Wave Start watch playback or settled snapshot rendering
+  if(showingWsWatch){
+    drawWaveStartWatchFrame(wsWatch.frames[wsWatch.idx]);
+  }else if(showingWsSettled){
     drawWaveStartSnapshot(activeWsResult);
   }
 
-  if(!sim&&!showingWsSettled&&playerPlacement){let px=(playerPlacement.x-ARENA_X_MIN)*TILE_SIZE,py=(playerPlacement.y-ARENA_Y_MIN)*TILE_SIZE;
+  if(!sim&&!showingWsSettled&&!showingWsWatch&&playerPlacement){let px=(playerPlacement.x-ARENA_X_MIN)*TILE_SIZE,py=(playerPlacement.y-ARENA_Y_MIN)*TILE_SIZE;
     ctx.fillStyle='#bb88ff88';ctx.fillRect(px+1,py+1,TILE_SIZE-2,TILE_SIZE-2);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(8,TILE_SIZE-6)}px JetBrains Mono`;ctx.textAlign='center';ctx.textBaseline='middle';drawFlipText('P',px+TILE_SIZE/2,py+TILE_SIZE/2)}
 
   // Draw preview mobs in autozuk mode (when no sim is rendering mobs)
@@ -4762,6 +5050,7 @@ function randomSpawnCode(){
 function resetSim(){
   if(practiceState.open)closePracticeMode(true);
   waveStartWatchStopTick=null;
+  wsWatchStopTimer();wsWatch.active=false;wsWatch.frames=[];wsWatch.idx=0;
   stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
   tickGridUserScrolled=false;eventListUserScrolled=false;
   document.getElementById('tickGridHead').innerHTML='<tr><th class="tick-col">T</th></tr>';
@@ -4906,6 +5195,7 @@ async function startAutozuk(){
   code=document.getElementById('spawnCode').value;
 
   // Stop any Phase 1 sim and reset tick state
+  wsWatchStopTimer();wsWatch.active=false;wsWatch.frames=[];wsWatch.idx=0;
   stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
   tickGridUserScrolled=false;eventListUserScrolled=false;
   document.getElementById('tickGridHead').innerHTML='<tr><th class="tick-col">T</th></tr>';
@@ -5191,8 +5481,13 @@ function getActiveWaveStartStep(res){
 function setWaveStartStep(idx){
   let active=getActiveWaveStartResult();
   if(!active||!active.plan||!active.plan.steps.length)return;
-  waveStartActiveStep=Math.max(0,Math.min(idx,active.plan.steps.length-1));
+  let clamped=Math.max(0,Math.min(idx,active.plan.steps.length-1));
+  waveStartActiveStep=clamped;
   waveStartView='settled';
+  if(wsWatch.active){
+    wsWatchJumpToStepIdx(clamped);
+    return;
+  }
   showWaveStartDetail(active.x,active.y);
   render();
 }
@@ -5381,7 +5676,247 @@ function drawWaveStartSnapshot(res){
   ctx.restore();
 }
 
+function drawWaveStartWatchFrame(frame){
+  if(!frame)return;
+  let p=frame.player;
+  let pxCenter=(p.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+  let pyCenter=(p.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+  ctx.save();
+
+  // Nibbler spawn box + Barrage line during freeze start frames
+  if(frame.castPos){
+    let nbx=(9-ARENA_X_MIN)*TILE_SIZE+1,nby=(12-ARENA_Y_MIN)*TILE_SIZE+1;
+    ctx.fillStyle=frame.isCastTick?'rgba(92,200,255,0.28)':'rgba(92,200,255,0.12)';
+    ctx.fillRect(nbx,nby,3*TILE_SIZE-2,3*TILE_SIZE-2);
+    ctx.strokeStyle=frame.isCastTick?'#7cd8ff':'rgba(92,200,255,0.6)';
+    ctx.lineWidth=frame.isCastTick?2:1.5;
+    ctx.setLineDash([4,3]);
+    ctx.strokeRect(nbx,nby,3*TILE_SIZE-2,3*TILE_SIZE-2);
+    ctx.setLineDash([]);
+    ctx.fillStyle='#7cd8ff';
+    ctx.font='bold 8px JetBrains Mono';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    drawFlipText(frame.isCastTick?'❄ FREEZE':'NIBS',nbx+1.5*TILE_SIZE-1,nby+1.5*TILE_SIZE-1);
+
+    if(frame.isCastTick){
+      let nibCx=(10-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+      let nibCy=(13-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+      ctx.strokeStyle='#7cd8ff';
+      ctx.lineWidth=2.5;
+      ctx.setLineDash([4,3]);
+      ctx.beginPath();
+      ctx.moveTo(pxCenter,pyCenter);
+      ctx.lineTo(nibCx,nibCy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // Setup path (teal) & move path (cyan)
+  if(frame.setupPath&&frame.setupPath.length>1){
+    ctx.strokeStyle='rgba(56,217,169,0.65)';
+    ctx.lineWidth=2;
+    ctx.setLineDash([3,3]);
+    ctx.beginPath();
+    for(let i=0;i<frame.setupPath.length;i++){
+      let pt=frame.setupPath[i];
+      let cx=(pt.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2,cy=(pt.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+      if(i===0)ctx.moveTo(cx,cy);else ctx.lineTo(cx,cy);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if(frame.movePath&&frame.movePath.length>1){
+    ctx.strokeStyle='rgba(0,229,255,0.65)';
+    ctx.lineWidth=2;
+    ctx.setLineDash([5,3]);
+    ctx.beginPath();
+    for(let i=0;i<frame.movePath.length;i++){
+      let pt=frame.movePath[i];
+      let cx=(pt.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2,cy=(pt.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+      if(i===0)ctx.moveTo(cx,cy);else ctx.lineTo(cx,cy);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Sightlines from seeing mobs
+  for(let m of frame.mobs){
+    if(!m.hasLOS)continue;
+    let ct=closestTileTo(m,p.x,p.y);
+    let mx=(ct.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+    let my=(ct.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+    ctx.strokeStyle='rgba(255,72,56,0.75)';
+    ctx.lineWidth=2;
+    ctx.setLineDash([4,4]);
+    ctx.beginPath();
+    ctx.moveTo(mx,my);
+    ctx.lineTo(pxCenter,pyCenter);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // Bowfa attack line to kill target on kill frames
+  let targetId=frame.killTarget?frame.killTarget.id:null;
+  if(targetId!==null){
+    let tm=frame.mobs.find(m=>m.id===targetId);
+    if(tm){
+      let ct=closestTileTo(tm,p.x,p.y);
+      ctx.strokeStyle='rgba(255,212,59,0.9)';
+      ctx.lineWidth=2.5;
+      ctx.setLineDash([6,3]);
+      ctx.beginPath();
+      ctx.moveTo(pxCenter,pyCenter);
+      ctx.lineTo((ct.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2,(ct.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // Draw mobs
+  for(let m of frame.mobs){
+    let s=m.size;
+    let bx=(m.x-ARENA_X_MIN)*TILE_SIZE+1;
+    let by=(m.y-(s-1)-ARENA_Y_MIN)*TILE_SIZE+1;
+    let bw=s*TILE_SIZE-2,bh=s*TILE_SIZE-2;
+    ctx.globalAlpha=m.hasLOS?0.95:0.76;
+    ctx.fillStyle=m.color;
+    ctx.fillRect(bx,by,bw,bh);
+    ctx.globalAlpha=1;
+    ctx.strokeStyle=m.hasLOS?'#ff4433':'#38d9a9';
+    ctx.lineWidth=m.hasLOS?2:1.5;
+    ctx.strokeRect(bx+0.5,by+0.5,bw-1,bh-1);
+    if(targetId!==null&&m.id===targetId){
+      ctx.strokeStyle='#ffd43b';
+      ctx.lineWidth=2.5;
+      ctx.setLineDash([4,2]);
+      ctx.strokeRect(bx-1.5,by-1.5,bw+3,bh+3);
+      ctx.setLineDash([]);
+    }
+    let cx=(m.x+(s-1)/2-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+    let cy=(m.y-(s-1)/2-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+    ctx.fillStyle=isDarkColor(m.color)?'#fff':'#000';
+    ctx.font=`bold ${Math.max(10,Math.min(TILE_SIZE*s*0.4,20))}px JetBrains Mono`;
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    drawFlipText(m.letter,cx,cy);
+  }
+
+  // Player tile
+  let px=(p.x-ARENA_X_MIN)*TILE_SIZE,py=(p.y-ARENA_Y_MIN)*TILE_SIZE;
+  ctx.fillStyle=frame.isCastTick?'#5cc8ff':'#bb88ff';
+  ctx.fillRect(px+1,py+1,TILE_SIZE-2,TILE_SIZE-2);
+  ctx.strokeStyle='#ffffff';
+  ctx.lineWidth=1.5;
+  ctx.strokeRect(px+0.5,py+0.5,TILE_SIZE-1,TILE_SIZE-1);
+  ctx.fillStyle='#fff';
+  ctx.font=`bold ${Math.max(8,TILE_SIZE-6)}px JetBrains Mono`;
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  drawFlipText(frame.isCastTick?'❄':'P',px+TILE_SIZE/2,py+TILE_SIZE/2);
+  ctx.restore();
+}
+
+function wsWatchStopTimer(){
+  if(wsWatch.timer){clearInterval(wsWatch.timer);wsWatch.timer=null}
+  wsWatch.playing=false;
+}
+function wsWatchStartTimer(){
+  wsWatchStopTimer();
+  if(!wsWatch.active||!wsWatch.frames.length)return;
+  if(wsWatch.idx>=wsWatch.frames.length-1)wsWatch.idx=0;
+  wsWatch.playing=true;
+  let ms=WS_WATCH_SPEEDS[wsWatch.speedIdx]?.ms||600;
+  wsWatch.timer=setInterval(()=>{
+    if(!wsWatch.active){wsWatchStopTimer();return}
+    if(wsWatch.idx>=wsWatch.frames.length-1){
+      wsWatchStopTimer();
+      render();
+      return;
+    }
+    wsWatch.idx++;
+    wsWatchSyncStepHighlight();
+    render();
+  },ms);
+  render();
+}
+function wsWatchSyncStepHighlight(){
+  let frame=wsWatch.frames[wsWatch.idx];
+  if(!frame)return;
+  if(frame.stepIdx!==waveStartActiveStep){
+    waveStartActiveStep=frame.stepIdx;
+    let active=getActiveWaveStartResult();
+    if(active&&!document.getElementById('detailPanel')?.classList.contains('detail-hidden')){
+      showWaveStartDetail(active.x,active.y);
+    }
+  }
+}
+function wsWatchTogglePlay(){
+  if(!wsWatch.active)return;
+  if(wsWatch.playing){wsWatchStopTimer();render()}
+  else wsWatchStartTimer();
+}
+function wsWatchStepTick(delta){
+  if(!wsWatch.active||!wsWatch.frames.length)return;
+  wsWatchStopTimer();
+  wsWatch.idx=Math.max(0,Math.min(wsWatch.frames.length-1,wsWatch.idx+delta));
+  wsWatchSyncStepHighlight();
+  render();
+}
+function wsWatchJumpStep(delta){
+  if(!wsWatch.active||!wsWatch.frames.length)return;
+  wsWatchStopTimer();
+  let curStep=wsWatch.frames[wsWatch.idx].stepIdx;
+  let targetStep=curStep+delta;
+  if(delta<0){
+    // If mid-step, first jump to start of current step; if already at start, go to previous step
+    let firstCur=wsWatch.frames.findIndex(f=>f.stepIdx===curStep);
+    if(wsWatch.idx>firstCur){
+      wsWatch.idx=firstCur;
+      wsWatchSyncStepHighlight();
+      render();
+      return;
+    }
+  }
+  let targetIdx=wsWatch.frames.findIndex(f=>f.stepIdx===targetStep);
+  if(targetIdx>=0){
+    wsWatch.idx=targetIdx;
+  }else if(delta>0){
+    wsWatch.idx=wsWatch.frames.length-1;
+  }else{
+    wsWatch.idx=0;
+  }
+  wsWatchSyncStepHighlight();
+  render();
+}
+function wsWatchJumpToStepIdx(stepIdx){
+  if(!wsWatch.active||!wsWatch.frames.length)return;
+  wsWatchStopTimer();
+  let targetIdx=wsWatch.frames.findIndex(f=>f.stepIdx===stepIdx);
+  if(targetIdx>=0)wsWatch.idx=targetIdx;
+  waveStartActiveStep=stepIdx;
+  let active=getActiveWaveStartResult();
+  if(active)showWaveStartDetail(active.x,active.y);
+  render();
+}
+function wsWatchCycleSpeed(){
+  wsWatch.speedIdx=(wsWatch.speedIdx+1)%WS_WATCH_SPEEDS.length;
+  if(wsWatch.playing)wsWatchStartTimer();
+  else render();
+}
+function wsWatchScrubFromEvent(e){
+  if(!wsWatch.active||!wsWatch.frames.length)return;
+  let rect=e.currentTarget.getBoundingClientRect();
+  let pct=Math.max(0,Math.min(1,(e.clientX-rect.left)/Math.max(1,rect.width)));
+  wsWatchStopTimer();
+  wsWatch.idx=Math.round(pct*(wsWatch.frames.length-1));
+  wsWatchSyncStepHighlight();
+  render();
+}
+
 function exitWaveStartWatch(){
+  wsWatchStopTimer();
+  wsWatch.active=false;
+  wsWatch.frames=[];
+  wsWatch.idx=0;
   waveStartWatchStopTick=null;
   stopPlay();
   if(sim){
@@ -5405,35 +5940,79 @@ function exitWaveStartWatch(){
 
 function updateWaveStartCanvasBar(){
   let bar=document.getElementById('wsCanvasBar');
+  let banner=document.getElementById('wsWatchBanner');
   let headerBack=document.getElementById('wsHeaderBackBtn');
   if(!bar)return;
   let active=appMode==='wavestart'?getActiveWaveStartResult():null;
   let detailHidden=document.getElementById('detailPanel')?.classList.contains('detail-hidden');
   if(headerBack)headerBack.style.display=(active&&detailHidden)?'':'none';
-  if(!active){bar.classList.remove('show');return}
+  if(!active){
+    bar.classList.remove('show');
+    if(banner)banner.classList.remove('show');
+    return;
+  }
   bar.classList.add('show');
-  let watching=!!sim;
+  let watching=!!wsWatch.active&&wsWatch.frames.length>0;
   let btnSettled=document.getElementById('wsBtnSettled');
   let btnInitial=document.getElementById('wsBtnInitial');
   let btnWatch=document.getElementById('wsBtnWatch');
-  let btnReplay=document.getElementById('wsBtnReplay');
+  let watchCtrls=document.getElementById('wsWatchControls');
   let btnBack=document.getElementById('wsBtnBackToPlan');
   if(btnSettled)btnSettled.style.display=watching?'none':'';
   if(btnInitial)btnInitial.style.display=watching?'none':'';
   if(btnWatch)btnWatch.style.display=watching?'none':'';
-  if(btnReplay)btnReplay.style.display=watching?'':'none';
-  if(btnBack)btnBack.style.display=(watching||detailHidden)?'':'none';
+  if(watchCtrls)watchCtrls.classList.toggle('show',watching);
+  if(btnBack)btnBack.style.display=(watching||detailHidden||!!sim)?'':'none';
+
   let lbl=document.getElementById('wsCanvasLabel');
-  if(lbl){
-    if(watching){
-      let rel=Math.max(0,sim.tick-15);
-      lbl.textContent=`Watching (${active.x},${active.y}) · T+${rel}${playing?'':' (paused)'}:`;
-    }else{
-      let step=getActiveWaveStartStep(active);
-      if(step&&active.plan&&active.plan.steps.length>1){
-        lbl.textContent=`Step ${step.stepNum}/${active.plan.steps.length} (${step.x},${step.y}):`;
+  if(watching){
+    let frame=wsWatch.frames[wsWatch.idx];
+    let total=wsWatch.frames.length;
+    if(lbl)lbl.textContent=`Watch ${wsWatch.idx+1}/${total}:`;
+    let playBtn=document.getElementById('wsWatchPlayBtn');
+    if(playBtn){
+      playBtn.textContent=wsWatch.playing?'⏸ PAUSE':(wsWatch.idx>=total-1?'↻ REPLAY':'▶ PLAY');
+      playBtn.classList.toggle('btn-primary',!wsWatch.playing);
+      playBtn.classList.toggle('btn-secondary',wsWatch.playing);
+    }
+    let spdBtn=document.getElementById('wsWatchSpeedBtn');
+    if(spdBtn)spdBtn.textContent=WS_WATCH_SPEEDS[wsWatch.speedIdx]?.label||'1x';
+    let prevT=document.getElementById('wsWatchPrevTick');
+    let nextT=document.getElementById('wsWatchNextTick');
+    let prevS=document.getElementById('wsWatchPrevStep');
+    let nextS=document.getElementById('wsWatchNextStep');
+    if(prevT)prevT.disabled=(wsWatch.idx<=0);
+    if(nextT)nextT.disabled=(wsWatch.idx>=total-1);
+    if(prevS)prevS.disabled=(wsWatch.idx<=0);
+    if(nextS)nextS.disabled=(wsWatch.idx>=total-1);
+    if(banner&&frame){
+      let pct=total>1?(wsWatch.idx/(total-1))*100:100;
+      banner.classList.add('show');
+      banner.innerHTML=`
+        <div class="ws-watch-row">
+          <span class="ws-watch-step-pill">${frame.phase==='clear'?'DONE':`STEP ${frame.stepNum}/${frame.totalSteps}`}</span>
+          ${wsStepPrayerIconHtml(frame.prayer)}
+          <span class="ws-watch-caption">${htmlEscape(frame.caption)}</span>
+          <span class="ws-watch-meta">←/→ tick · Shift+←/→ step · Space</span>
+        </div>
+        <div class="ws-watch-scrub" onclick="wsWatchScrubFromEvent(event)" title="Click to jump to any frame">
+          <div class="ws-watch-scrub-fill" style="width:${pct.toFixed(1)}%"></div>
+        </div>
+      `;
+    }
+  }else{
+    if(banner)banner.classList.remove('show');
+    if(lbl){
+      if(sim){
+        let rel=Math.max(0,sim.tick-15);
+        lbl.textContent=`Manual Sim (${active.x},${active.y}) · T+${rel}:`;
       }else{
-        lbl.textContent=`(${active.x},${active.y}) settled T+${active.settledTick}:`;
+        let step=getActiveWaveStartStep(active);
+        if(step&&active.plan&&active.plan.steps.length>1){
+          lbl.textContent=`Step ${step.stepNum}/${active.plan.steps.length} (${step.x},${step.y}):`;
+        }else{
+          lbl.textContent=`(${active.x},${active.y}) settled T+${active.settledTick}:`;
+        }
       }
     }
   }
@@ -5451,6 +6030,8 @@ function setWaveStartView(view){
 }
 
 function clearWaveStartState(clearStatus){
+  wsWatchStopTimer();
+  wsWatch.active=false;wsWatch.frames=[];wsWatch.idx=0;
   waveStartMode=false;waveStartHidden=false;
   waveStartResults={};waveStartRanked=[];
   waveStartFreezeStarts=[];waveStartSelectedFreeze=null;waveStartCheckedNibFreeze=false;
@@ -5503,6 +6084,7 @@ function setAppMode(mode,options){
     document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';
     syncStatusBox();
   }
+  if(appMode==='wavestart'&&wsWatch.active){wsWatchStopTimer();wsWatch.active=false;wsWatch.frames=[];wsWatch.idx=0}
   appMode=mode;
 
   // Sync accessible tablist + tabpanel state
@@ -5579,9 +6161,19 @@ function initializeModeTabs(){
   // Sync tab selection if browser Find-in-Page matches hidden="until-found" panel
   document.getElementById('panel-autozuk')?.addEventListener('beforematch',()=>setAppMode('autozuk'));
   document.getElementById('panel-wavestart')?.addEventListener('beforematch',()=>setAppMode('wavestart'));
-  // Escape returns from Watch playback to the Wave Start Solve Plan
+  // Keyboard shortcuts during Wave Start Watch playback (arrows to step ticks/steps, Space to play/pause, Esc to exit)
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&appMode==='wavestart'&&sim&&!document.getElementById('gearModal')?.classList.contains('open')&&getActiveWaveStartResult()){
+    if(appMode!=='wavestart')return;
+    if(document.getElementById('gearModal')?.classList.contains('open'))return;
+    if(document.getElementById('wsWeightsDialog')?.open)return;
+    let tag=document.activeElement?.tagName;
+    if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT')return;
+    if(wsWatch.active){
+      if(e.key==='Escape'){e.preventDefault();exitWaveStartWatch()}
+      else if(e.key===' '){e.preventDefault();wsWatchTogglePlay()}
+      else if(e.key==='ArrowRight'){e.preventDefault();if(e.shiftKey)wsWatchJumpStep(1);else wsWatchStepTick(1)}
+      else if(e.key==='ArrowLeft'){e.preventDefault();if(e.shiftKey)wsWatchJumpStep(-1);else wsWatchStepTick(-1)}
+    }else if(e.key==='Escape'&&sim&&getActiveWaveStartResult()){
       exitWaveStartWatch();
     }
   });
@@ -5594,6 +6186,7 @@ function runWaveStartFinder(){
   if(parsed.error){setStatus(parsed.error,'error');return}
   code=document.getElementById('spawnCode').value;
 
+  wsWatchStopTimer();wsWatch.active=false;wsWatch.frames=[];wsWatch.idx=0;
   stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
   document.getElementById('tickGridHead').innerHTML='<tr><th class="tick-col">T</th></tr>';
   document.getElementById('tickGridBody').innerHTML='';document.getElementById('tickGridCount').textContent='0 hits';
@@ -5657,8 +6250,10 @@ function runWaveStartFinder(){
 function selectWaveStartFreeze(idx){
   let f=waveStartFreezeStarts[idx];
   if(!f)return;
+  wsWatchStopTimer();wsWatch.active=false;wsWatch.frames=[];wsWatch.idx=0;
   if(sim){
-    stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
+    wsWatchStopTimer();wsWatch.active=false;wsWatch.frames=[];wsWatch.idx=0;
+  stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
     document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';
     syncStatusBox();
   }
@@ -5684,8 +6279,10 @@ function selectWaveStartTile(x,y){
   if(parsed.error){playerPlacement={x,y};render();return}
 
   // Stop any running playback so the settled snapshot for the newly clicked tile displays cleanly
+  wsWatchStopTimer();wsWatch.active=false;wsWatch.frames=[];wsWatch.idx=0;
   if(sim){
-    stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
+    wsWatchStopTimer();wsWatch.active=false;wsWatch.frames=[];wsWatch.idx=0;
+  stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
     document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';
     syncStatusBox();
   }
@@ -5727,21 +6324,23 @@ function selectWaveStartTile(x,y){
 function watchWaveStartMovement(){
   let active=getActiveWaveStartResult();
   if(!active)return;
-  playerPlacement=active.isFreezeStart&&active.castPos?{x:active.castPos.x,y:active.castPos.y}:{x:active.x,y:active.y};
+  let code=document.getElementById('spawnCode').value;
+  let parsed=parseSpawnCode(code);
+  if(parsed.error)return;
   stopPlay();sim=null;
-  let r=ensureSim();
-  if(!r)return;
-  if(active.isFreezeStart&&active.freezeTickPositions){
-    sim.wsFreezeTickPositions=active.freezeTickPositions;
-  }
-  ensureTickGridView();
-  // Pause automatically right after mobs reach their settled tick (spawn tick 15 + settledTick)
-  waveStartWatchStopTick=15+Math.max(1,active.settledTick+1);
-  playing=true;
-  document.getElementById('btnPlay').textContent='⏸ PAUSE';
-  document.getElementById('btnPlay').classList.remove('btn-primary');
-  document.getElementById('btnPlay').classList.add('btn-secondary');
-  startPlay();
+  let region=createRegion(effectivePillarConfig(parsed,pillars));
+  let frames=wsBuildWatchFrames(active,parsed,region);
+  if(!frames.length)return;
+  wsWatchStopTimer();
+  wsWatch.active=true;
+  wsWatch.frames=frames;
+  // Start at the currently selected step (or frame 0 if on Step 1)
+  let startIdx=waveStartActiveStep>0?frames.findIndex(f=>f.stepIdx===waveStartActiveStep):0;
+  wsWatch.idx=startIdx>=0?startIdx:0;
+  wsWatchSyncStepHighlight();
+  // Ensure the Solve Plan stays open alongside the canvas while watching
+  showWaveStartDetail(active.x,active.y);
+  wsWatchStartTimer();
 }
 
 function renderWaveStartTopList(){
@@ -6178,6 +6777,7 @@ function movePracticePopout(x,y){
   practiceState.popoutPos={x,y};
 }
 function clearPracticeManualState(){
+  wsWatchStopTimer();wsWatch.active=false;wsWatch.frames=[];wsWatch.idx=0;
   stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
   tickGridUserScrolled=false;eventListUserScrolled=false;
   document.getElementById('tickGridHead').innerHTML='<tr><th class="tick-col">T</th></tr>';

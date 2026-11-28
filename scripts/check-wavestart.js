@@ -313,6 +313,17 @@ if (blobMeleeFreeze.castBlob && blobMeleeFreeze.castPrayer === 'melee') {
   assert(!blobMeleeFreeze.castSafe, 'Melee + Blob cast flagged unsafe due to 50/50 queued T+4 Blob hit');
 }
 
+// 20. Watch Plan timeline builder covers all steps, freeze cast tick, and wave clear
+const watchFrames = wsBuildWatchFrames(tile1023, parseSpawnCode('X1B2OM3Y5OR6OY4'), fullRegion);
+assert(watchFrames.length > 10 && watchFrames[0].phase === 'spawn' && watchFrames[watchFrames.length - 1].phase === 'clear',
+  'wsBuildWatchFrames builds full multi-step timeline (' + watchFrames.length + ' frames, spawn -> clear)');
+const stepNumsCovered = new Set(watchFrames.map(f => f.stepNum));
+assert(stepNumsCovered.size === tile1023.plan.steps.length,
+  'wsBuildWatchFrames covers all ' + tile1023.plan.steps.length + ' steps of solve plan');
+const freezeWatchFrames = wsBuildWatchFrames(magicTileWave.freezeStarts[0], parseSpawnCode('Y5OOM3OY6B2R1X4'), fullRegion);
+assert(freezeWatchFrames.some(f => f.isCastTick && f.player.x === 17 && f.player.y === 5),
+  'wsBuildWatchFrames includes T+1 Ice Barrage cast frame on Magic Tile (17,5)');
+
 globalThis.__tests = tests;
 `;
 
