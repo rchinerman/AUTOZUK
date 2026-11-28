@@ -337,6 +337,11 @@ const ob4Tile = wsSimulateTile(parseSpawnCode('OB4OX5B3R1OM2O'), {x:19,y:22}, fu
 assert(ob4Tile.verdict === 'SYNCED BLOBS' && ob4Tile.score === 31,
   'OB4OX5B3R1OM2O @(19,22) recognizes both T+1 Blobs as SYNCED BLOBS (score=' + ob4Tile.score + ')');
 
+// 22. Exact OSRS BFS shortest path around pillars (regression: (19,22) -> (12,25) in 7 tiles / 4t run, not 9 tiles / 5t)
+const spPath = wsComputePlayerPath(19, 22, 12, 25, fullRegion);
+assert(spPath.length === 7 && Math.ceil(spPath.length / 2) === 4,
+  'wsComputePlayerPath routes (19,22)->(12,25) around South pillar in 7 tiles / 4t run (got ' + spPath.length + ' tiles)');
+
 globalThis.__tests = tests;
 `;
 

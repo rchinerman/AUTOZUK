@@ -1648,6 +1648,51 @@ function wsMinPillarDist(x,y,pillars){
   return best;
 }
 
+// Exact OSRS player BFS shortest path (W,E,S,N,SW,SE,NW,NE) returning step tiles [{x,y},...] excluding start
+function wsComputePlayerPath(sx,sy,tx,ty,region){
+  if(sx===tx&&sy===ty)return[];
+  let bl=region.blocked;
+  let dx=tx-sx,dy=ty-sy;
+  if(Math.abs(dx)<=1&&Math.abs(dy)<=1){
+    if(!bl[(tx<<6)|ty]){
+      if(dx===0||dy===0||(!bl[((sx+dx)<<6)|sy]&&!bl[(sx<<6)|(sy+dy)]))return[{x:tx,y:ty}];
+    }
+  }
+  let visited=new Uint8Array(4096);
+  let parent=new Int16Array(4096);
+  let queue=new Int16Array(2048);
+  let startKey=(sx<<6)|sy,goalKey=(tx<<6)|ty;
+  visited[startKey]=1;parent[startKey]=-1;
+  let qHead=0,qTail=0;
+  queue[qTail++]=startKey;
+  let found=false;
+  while(qHead<qTail){
+    let cur=queue[qHead++];
+    if(cur===goalKey){found=true;break}
+    let cx=cur>>6,cy=cur&63;
+    for(let d=0;d<8;d++){
+      let ox=BFS_DIRS[d][0],oy=BFS_DIRS[d][1];
+      let nx=cx+ox,ny=cy+oy;
+      if(nx<ARENA_X_MIN||nx>ARENA_X_MAX||ny<ARENA_Y_MIN||ny>ARENA_Y_MAX)continue;
+      let nk=(nx<<6)|ny;
+      if(visited[nk]||bl[nk])continue;
+      if(d>=4&&(bl[((cx+ox)<<6)|cy]||bl[(cx<<6)|(cy+oy)]))continue;
+      visited[nk]=1;
+      parent[nk]=cur;
+      queue[qTail++]=nk;
+    }
+  }
+  if(!found)return[];
+  let rev=[];
+  let k=goalKey;
+  while(k!==startKey&&k!==-1){
+    rev.push({x:k>>6,y:k&63});
+    k=parent[k];
+  }
+  rev.reverse();
+  return rev;
+}
+
 function wsIsSensibleTile(x,y,region){
   let pillars=region.pillars;
   if(!pillars||!pillars.length)return true;
@@ -2146,7 +2191,9 @@ function wsNibblerBoxCoverage(x,y,region){
 function wsSimulateFreezeStart(parsed,castPos,settlePos,region){
   let mobs=wsBuildInitialMobs(parsed);
   let player={x:castPos.x,y:castPos.y,size:1};
-  let arrived=(castPos.x===settlePos.x&&castPos.y===settlePos.y);
+  let plannedSteps=wsComputePlayerPath(castPos.x,castPos.y,settlePos.x,settlePos.y,region);
+  let stepCursor=0;
+  let arrived=(stepCursor>=plannedSteps.length);
   let moveTicks=0,idleTicks=0,tick=0;
   let movePath=[{x:player.x,y:player.y}];
   let tickPositions=[{x:player.x,y:player.y}]; // index 0 = T+1 (cast tick)
@@ -2162,15 +2209,15 @@ function wsSimulateFreezeStart(parsed,castPos,settlePos,region){
     if(t>=2&&!arrived){
       wasMoving=true;
       moveTicks++;
-      let s1=osrsWalkStep(player.x,player.y,settlePos.x,settlePos.y,region);
+      let s1=plannedSteps[stepCursor++];
       if(!s1){arrived=true}
       else{
         player.x=s1.x;player.y=s1.y;movePath.push({x:player.x,y:player.y});
-        if(player.x===settlePos.x&&player.y===settlePos.y){arrived=true}
+        if(stepCursor>=plannedSteps.length){arrived=true}
         else{
-          let s2=osrsWalkStep(player.x,player.y,settlePos.x,settlePos.y,region);
+          let s2=plannedSteps[stepCursor++];
           if(s2){player.x=s2.x;player.y=s2.y;movePath.push({x:player.x,y:player.y})}
-          if(player.x===settlePos.x&&player.y===settlePos.y)arrived=true;
+          if(stepCursor>=plannedSteps.length)arrived=true;
         }
       }
       tickPositions.push({x:player.x,y:player.y});
@@ -2583,7 +2630,9 @@ function wsEvaluateSnapshot(mobs,player,region,settledTick,moveMeta){
 function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region,walkOnly){
   let mobs=wsCloneMobsForPhase(mobsInput);
   let player={x:fromPos.x,y:fromPos.y,size:1};
-  let arrived=(player.x===toPos.x&&player.y===toPos.y);
+  let plannedSteps=wsComputePlayerPath(fromPos.x,fromPos.y,toPos.x,toPos.y,region);
+  let stepCursor=0;
+  let arrived=(stepCursor>=plannedSteps.length);
   let moveTicks=0,idleTicks=0,tick=0;
   let movePath=[{x:player.x,y:player.y}];
   let runStyles=new Set(),runBlob=false;
@@ -2595,18 +2644,18 @@ function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region,walkOnly){
   for(let t=1;t<=maxSimTicks;t++){
     tick=t;
     let wasMoving=!arrived;
-    // Live OSRS step-out order: 1) Player steps/runs, 2) Mobs move, 3) Mobs decrement delay & attack
+    // Live OSRS step-out order: 1) Player steps/runs (exact BFS path), 2) Mobs move, 3) Mobs decrement delay & attack
     if(!arrived){
       moveTicks++;
-      let s1=osrsWalkStep(player.x,player.y,toPos.x,toPos.y,region);
+      let s1=plannedSteps[stepCursor++];
       if(!s1){arrived=true}
       else{
         player.x=s1.x;player.y=s1.y;movePath.push({x:player.x,y:player.y});
-        if(player.x===toPos.x&&player.y===toPos.y){arrived=true}
+        if(stepCursor>=plannedSteps.length){arrived=true}
         else if(!walkOnly){
-          let s2=osrsWalkStep(player.x,player.y,toPos.x,toPos.y,region);
+          let s2=plannedSteps[stepCursor++];
           if(s2){player.x=s2.x;player.y=s2.y;movePath.push({x:player.x,y:player.y})}
-          if(player.x===toPos.x&&player.y===toPos.y)arrived=true;
+          if(stepCursor>=plannedSteps.length)arrived=true;
         }
       }
     }
@@ -3207,22 +3256,24 @@ function wsBuildWatchFrames(res,parsed,region){
   });
 
   if(res.isFreezeStart&&res.castPos){
-    let arrived=(player.x===res.x&&player.y===res.y);
+    let fSteps=wsComputePlayerPath(res.castPos.x,res.castPos.y,res.x,res.y,region);
+    let fCur=0;
+    let arrived=(fCur>=fSteps.length);
     let maxT=Math.max(2,Math.min(35,(res.settledTick||1)+1));
     let idle=0;
     for(let t=1;t<=maxT;t++){
       let movingNow=false;
       if(t>=2&&!arrived){
         movingNow=true;
-        let s1=osrsWalkStep(player.x,player.y,res.x,res.y,region);
+        let s1=fSteps[fCur++];
         if(!s1)arrived=true;
         else{
           player.x=s1.x;player.y=s1.y;
-          if(player.x===res.x&&player.y===res.y)arrived=true;
+          if(fCur>=fSteps.length)arrived=true;
           else{
-            let s2=osrsWalkStep(player.x,player.y,res.x,res.y,region);
+            let s2=fSteps[fCur++];
             if(s2){player.x=s2.x;player.y=s2.y}
-            if(player.x===res.x&&player.y===res.y)arrived=true;
+            if(fCur>=fSteps.length)arrived=true;
           }
         }
       }
@@ -3331,19 +3382,12 @@ function wsBuildWatchFrames(res,parsed,region){
         }
       }
       if(cur.setupPos&&cur.setupPath&&cur.setupPath.length>1){
-        let arrivedSetup=false;
-        for(let st=1;st<=10&&!arrivedSetup;st++){
-          let s1=osrsWalkStep(p.x,p.y,cur.setupPos.x,cur.setupPos.y,region);
-          if(!s1)arrivedSetup=true;
-          else{
-            p.x=s1.x;p.y=s1.y;
-            if(p.x===cur.setupPos.x&&p.y===cur.setupPos.y)arrivedSetup=true;
-            else{
-              let s2=osrsWalkStep(p.x,p.y,cur.setupPos.x,cur.setupPos.y,region);
-              if(s2){p.x=s2.x;p.y=s2.y}
-              if(p.x===cur.setupPos.x&&p.y===cur.setupPos.y)arrivedSetup=true;
-            }
-          }
+        let sSteps=wsComputePlayerPath(p.x,p.y,cur.setupPos.x,cur.setupPos.y,region);
+        let sCur=0;
+        for(let st=1;st<=10&&sCur<sSteps.length;st++){
+          let s1=sSteps[sCur++];
+          if(s1){p.x=s1.x;p.y=s1.y}
+          if(sCur<sSteps.length){let s2=sSteps[sCur++];if(s2){p.x=s2.x;p.y=s2.y}}
           for(let m of simMobs)wsMoveMobStep(m,p,region,simMobs);
           stepTick++;
           pushFrame({
@@ -3357,21 +3401,14 @@ function wsBuildWatchFrames(res,parsed,region){
         }
       }
       if(cur.moveTicks>0&&cur.movePath&&cur.movePath.length>1){
-        let arrivedMove=false;
+        let mSteps=wsComputePlayerPath(p.x,p.y,cur.x,cur.y,region);
+        let mCur=0;
         let dir=wsDirectionText(cur.fromX,cur.fromY,cur.x,cur.y);
         let verb=cur.walkOnly?'Walk':'Run';
-        for(let mt=1;mt<=20&&!arrivedMove;mt++){
-          let s1=osrsWalkStep(p.x,p.y,cur.x,cur.y,region);
-          if(!s1)arrivedMove=true;
-          else{
-            p.x=s1.x;p.y=s1.y;
-            if(p.x===cur.x&&p.y===cur.y)arrivedMove=true;
-            else if(!cur.walkOnly){
-              let s2=osrsWalkStep(p.x,p.y,cur.x,cur.y,region);
-              if(s2){p.x=s2.x;p.y=s2.y}
-              if(p.x===cur.x&&p.y===cur.y)arrivedMove=true;
-            }
-          }
+        for(let mt=1;mt<=20&&mCur<mSteps.length;mt++){
+          let s1=mSteps[mCur++];
+          if(s1){p.x=s1.x;p.y=s1.y}
+          if(!cur.walkOnly&&mCur<mSteps.length){let s2=mSteps[mCur++];if(s2){p.x=s2.x;p.y=s2.y}}
           for(let m of simMobs)wsMoveMobStep(m,p,region,simMobs);
           stepTick++;
           pushFrame({
