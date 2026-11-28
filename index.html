@@ -1932,9 +1932,15 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
     score+=base;
     breakdown.push({label:`Blob + ${WAVE_START_MOB_NAMES[primary.type]} (blob adapts style)`,delta:base});
     for(let i=1;i<sorted.length;i++){
-      let extra=W.extraSameStyle[sorted[i].type]??4;
-      score+=extra;
-      breakdown.push({label:`Additional ${WAVE_START_MOB_NAMES[sorted[i].type]}`,delta:extra});
+      if(sorted[i].type==='bat'&&primary.atkSpeed===4){
+        let extra=16;
+        score+=extra;
+        breakdown.push({label:'Additional Bat (3t cycle breaks 1t alt)',delta:extra});
+      }else{
+        let extra=W.extraSameStyle[sorted[i].type]??4;
+        score+=extra;
+        breakdown.push({label:`Additional ${WAVE_START_MOB_NAMES[sorted[i].type]}`,delta:extra});
+      }
     }
     if(sameTickExtraBlobs>0){
       let extra=sameTickExtraBlobs*(W.extraBlobSameTick??4);
@@ -2841,6 +2847,7 @@ function wsGetKillCandidates(stepEval){
   let hittableSeeing=stepEval.seeing.filter(m=>m.inBowfaRange)
     .sort((a,b)=>(killPriority[a.type]||9)-(killPriority[b.type]||9));
   let isSafeCamp=(stepEval.recommendedPrayer==='none'||stepEval.recommendedPrayer==='mage'||stepEval.recommendedPrayer==='range'||stepEval.recommendedPrayer==='melee');
+  let isSoloBlobAlt=(stepEval.recommendedPrayer==='alt'&&stepEval.seeing.length>0&&stepEval.seeing.every(m=>m.type==='blob'));
   let hittableTrapped=stepEval.trapped.filter(m=>m.inBowfaRange)
     .sort((a,b)=>(freePriority[a.type]||9)-(freePriority[b.type]||9));
 
@@ -2851,9 +2858,9 @@ function wsGetKillCandidates(stepEval){
   }
   // Primary seeing target + alternative seeing target (e.g. choosing which of 2 Bats isn't body-blocking a Mager!)
   for(let m of hittableSeeing.slice(0,2))pushTarget(m);
-  // If safely camping 1 overhead prayer (e.g. praying Range vs Bats), also consider sniping a
-  // trapped mob in Bowfa range (like a trapped Meleer) BEFORE unblocking mobs behind the seeing mob!
-  if(isSafeCamp&&hittableTrapped.length>0){
+  // If safely camping 1 overhead prayer (or alternating a solo Blob), also consider sniping a
+  // trapped mob in Bowfa range (like a trapped Meleer or corner-trapped Bat from Bat safespot!)
+  if((isSafeCamp||isSoloBlobAlt)&&hittableTrapped.length>0){
     pushTarget(hittableTrapped[0]);
   }
   return out;

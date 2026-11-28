@@ -368,6 +368,11 @@ const lureTile = wsSimulateTile(parseSpawnCode('OX2M4Y3Y1OR5OB6'), {x:19, y:5}, 
 const lurePlan = wsPlanSolve(lureTile, fullRegion);
 assert(lurePlan.solved && lurePlan.steps[1] && lurePlan.steps[1].action === 'lure' && lurePlan.steps[2] && lurePlan.steps[2].killTarget.type === 'mager' && lurePlan.steps[2].seeingCount === 1,
   'OX2M4Y3Y1OR5OB6 @(19,5) shows dedicated Step 2 Lure (' + (lurePlan.steps[1] && lurePlan.steps[1].x + ',' + lurePlan.steps[1].y) + ') -> Step 3 1v1 Mager (' + (lurePlan.steps[2] && lurePlan.steps[2].x + ',' + lurePlan.steps[2].y) + ') (peak=' + lurePlan.peakStepScore + ')');
+assert(lurePlan.steps[3] && lurePlan.steps[3].y <= 4 && !lurePlan.steps[3].seeing.some(m => m.type === 'bat'),
+  'OX2M4Y3Y1OR5OB6 @(19,5) Step 4 uses Bat safespot (' + (lurePlan.steps[3] && lurePlan.steps[3].x + ',' + lurePlan.steps[3].y) + ') instead of walking into 3t Bat range');
+const batKillSteps = lurePlan.steps.filter(s => s.killTarget && s.killTarget.type === 'bat');
+assert(batKillSteps.length === 2 && batKillSteps.every(s => s.killTarget.trappedTarget === true),
+  'OX2M4Y3Y1OR5OB6 @(19,5) snipes both Bats from Bat safespot without taking Bat hits');
 
 globalThis.__tests = tests;
 `;
