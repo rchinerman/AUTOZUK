@@ -2036,7 +2036,10 @@ function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region){
   let arrived=(player.x===toPos.x&&player.y===toPos.y);
   let moveTicks=0,idleTicks=0,tick=0;
   let movePath=[{x:player.x,y:player.y}];
-  let runStyles=new Set(),runBlob=false,runSameTickConflict=false;
+  let runStyles=new Set(),runBlob=false;
+  let multiStyleTicks=0,tripleStyleTicks=0,bigConflictTicks=0,blobMixTicks=0,batConflictTicks=0;
+  let maxSimulStyles=0;
+  let maxSimulBig=0;
   let maxSimTicks=38;
 
   for(let t=1;t<=maxSimTicks;t++){
@@ -2046,18 +2049,29 @@ function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region){
       if(wsMoveMobStep(mob,player,region,mobs))movedAny=true;
     }
     if(!arrived){
-      // Track exposure while running
-      let tickFixedStyles=new Set();
+      // Track per-tick exposure while running
+      let tickFixedStyles=new Set(),tickBigStyles=new Set(),tickBlob=false;
       for(let mob of mobs){
         mob.hasLOS=mobHasLOS(region,mob,player);
         if(mob.hasLOS){
-          if(mob.type==='blob')runBlob=true;
-          else{runStyles.add(mob.style);tickFixedStyles.add(mob.style)}
+          if(mob.type==='blob'){runBlob=true;tickBlob=true}
+          else{
+            runStyles.add(mob.style);
+            tickFixedStyles.add(mob.style);
+            if(mob.type==='mager'||mob.type==='ranger'||mob.type==='meleer')tickBigStyles.add(mob.style);
+          }
         }else if(mob.type==='meleer'){
           mob.digProgress=(mob.digProgress||0)+1;
         }
       }
-      if(tickFixedStyles.size>=2)runSameTickConflict=true;
+      let simulCount=tickFixedStyles.size+(tickBlob?1:0);
+      if(simulCount>maxSimulStyles)maxSimulStyles=simulCount;
+      if(tickBigStyles.size>maxSimulBig)maxSimulBig=tickBigStyles.size;
+      if(tickFixedStyles.size>=3)tripleStyleTicks++;
+      if(tickBigStyles.size>=2)bigConflictTicks++;
+      else if(tickFixedStyles.size>=2)batConflictTicks++;
+      if(tickFixedStyles.size>=2)multiStyleTicks++;
+      if(tickBlob&&tickFixedStyles.size>=1)blobMixTicks++;
       // Player runs up to 2 tiles/tick
       moveTicks++;
       let s1=osrsWalkStep(player.x,player.y,toPos.x,toPos.y,region);
@@ -2096,14 +2110,20 @@ function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region){
   let settledTick=Math.max(0,tick-idleTicks);
   let runRisk=0;
   if(moveTicks>0){
-    if(runSameTickConflict)runRisk+=16;
-    else if(runStyles.size>=2)runRisk+=8;
-    if(runBlob&&moveTicks>=2)runRisk+=5;
-    if(moveTicks>2)runRisk+=(moveTicks-2)*2;
+    if(bigConflictTicks>0)runRisk+=32+bigConflictTicks*20;
+    else if(batConflictTicks>0)runRisk+=16+batConflictTicks*10;
+    if(tripleStyleTicks>0)runRisk+=tripleStyleTicks*25;
+    if(blobMixTicks>0)runRisk+=14+blobMixTicks*10;
+    if(moveTicks>2)runRisk+=(moveTicks-2)*3;
   }
+  let runSafe=(bigConflictTicks===0&&tripleStyleTicks===0&&blobMixTicks<=1);
   let runExposureStyles=[...runStyles];
   if(runBlob)runExposureStyles.push('blob');
-  return wsEvaluateSnapshot(mobs,player,region,settledTick,{moveTicks,movePath,runRisk,runExposureStyles});
+  let ev=wsEvaluateSnapshot(mobs,player,region,settledTick,{moveTicks,movePath,runRisk,runExposureStyles});
+  ev.runSafe=runSafe;
+  ev.bigConflictTicks=bigConflictTicks;
+  ev.multiStyleTicks=multiStyleTicks;
+  return ev;
 }
 
 function wsPickKillTarget(stepEval){
@@ -2297,13 +2317,18 @@ function wsPlanSolve(startResult,region){
           baseSteps=[holdStep];
         }
         let candidates=wsGetFollowUpTiles({x:cur.x,y:cur.y},cur.snapshotMobs,region);
-        let scoredMoves=[];
+        let safeMoves=[],fallbackMoves=[];
         for(let tile of candidates){
+          let distFromCur=chebyshev(cur.x,cur.y,tile.x,tile.y);
           let moved=wsSimulateMoveAndSettle(cur.snapshotMobs,{x:cur.x,y:cur.y},tile,region);
           let hasTarget=moved.hittableSeeingCount>0||(moved.seeingCount===0&&moved.hittableTrappedCount>0);
           if(!hasTarget)continue;
-          scoredMoves.push(moved);
+          // Local moves (<=4 tiles around current pillar) are always considered;
+          // distant pillar runs (>4 tiles) are only accepted if the run path is genuinely safe (<=1 style).
+          if(distFromCur<=4||moved.runSafe)safeMoves.push(moved);
+          else fallbackMoves.push(moved);
         }
+        let scoredMoves=safeMoves.length?safeMoves:fallbackMoves;
         scoredMoves.sort((a,b)=>{
           if(a.stepDanger!==b.stepDanger)return a.stepDanger-b.stepDanger;
           if(a.moveTicks!==b.moveTicks)return a.moveTicks-b.moveTicks;

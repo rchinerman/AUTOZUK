@@ -174,6 +174,12 @@ if (magerStart) {
   assert(plan.steps[0].dugDuringKill === true, 'trapped Meleer digs during 44t Mager kill');
 }
 
+// 10. No suicidal cross-pillar sprints through multi-style fire (regression: Y6OM3OX2Y1R5B4O)
+const spicyWave = solveWaveStart('Y6OM3OX2Y1R5B4O', {S:true,W:true,N:true}, {withLookahead:true});
+assert(spicyWave.best && spicyWave.best.plan && spicyWave.best.plan.solved, 'Y6OM3OX2Y1R5B4O produces full solve');
+const maxRunTicks = Math.max(...spicyWave.best.plan.steps.map(s => s.moveTicks || 0));
+assert(maxRunTicks <= 4, 'Y6OM3OX2Y1R5B4O avoids suicidal cross-arena sprint (max moveTicks=' + maxRunTicks + ')');
+
 globalThis.__tests = tests;
 `;
 
