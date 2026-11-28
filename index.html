@@ -263,6 +263,15 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
 .ws-cog-btn{position:relative;width:28px;height:26px;padding:0;border:1px solid var(--panel-border);border-radius:6px;background:var(--bg);color:var(--accent);font-size:15px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:border-color .15s,background .15s}
 .ws-cog-btn:hover{border-color:var(--accent);background:#ff6b2b14}
 .ws-cog-btn.customized::after{content:"";position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:#00e5ff}
+.ws-top-item.freeze{border-color:#5cc8ff44;border-left:3px solid #5cc8ff}
+.ws-top-item.freeze:hover{border-color:#5cc8ffaa;background:#5cc8ff12}
+.ws-top-item.freeze.active{border-color:#5cc8ff;background:#5cc8ff22}
+.ws-freeze-box{background:var(--bg);border:1px solid #5cc8ff55;border-left:3px solid #5cc8ff;border-radius:6px;padding:7px 9px;margin-bottom:8px;display:flex;flex-direction:column;gap:4px}
+.ws-freeze-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:9px;font-weight:800;letter-spacing:.9px;text-transform:uppercase;color:#7cd8ff}
+.ws-freeze-row{display:flex;align-items:center;gap:6px;font-size:9.5px;color:var(--text);line-height:1.4}
+.ws-freeze-row img{width:17px;height:17px;image-rendering:pixelated;flex-shrink:0}
+.ws-freeze-sub{font-size:8.5px;color:var(--text-dim);line-height:1.4}
+.ws-freeze-empty{padding:5px 7px;border-radius:5px;background:var(--bg);border:1px dashed var(--panel-border);font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim);line-height:1.4}
 dialog.ws-weights-dialog{margin:auto;padding:0;border:1px solid var(--panel-border);border-radius:8px;background:var(--panel);color:var(--text);width:min(760px,95vw);max-height:min(760px,92vh);box-shadow:0 20px 80px #000;overflow:hidden}
 dialog.ws-weights-dialog[open]{display:flex;flex-direction:column}
 dialog.ws-weights-dialog:modal{overscroll-behavior:contain}
@@ -382,6 +391,10 @@ dialog.ws-weights-dialog::backdrop{background:#05050bdd;overflow:hidden;overscro
           <label class="ws-option-row">
             <input type="checkbox" id="wsPlanSolve" checked>
             <span>Plan multi-step solve (top tiles)</span>
+          </label>
+          <label class="ws-option-row" title="Check starting on a tile with Ice Barrage LOS to the Nibbler spawn box (9-11, 12-14), freezing on T+1, then running to a safe settle tile">
+            <input type="checkbox" id="wsNibFreeze" checked>
+            <span>Check nibbler freeze starts</span>
           </label>
           <button class="btn btn-primary" style="width:100%;margin-top:6px;padding:12px;font-size:12px;letter-spacing:1.6px" id="btnWaveStart" onclick="runWaveStartFinder()">FIND START TILES</button>
           <div style="display:flex;gap:4px;margin-top:4px">
@@ -2055,14 +2068,233 @@ function solveWaveStart(spawnCode,pillarConfig,options){
     ranked=[...planned,...unplanned];
   }
   for(let i=0;i<ranked.length;i++)ranked[i].rank=i+1;
+  let checkNibFreeze=!!(options&&options.checkNibFreeze);
+  let freezeStarts=[];
+  if(checkNibFreeze&&initialMobs.length>0){
+    freezeStarts=wsFindNibFreezeStarts(parsed,region,{includeAll,withLookahead,freezeLookaheadLimit:(options&&options.freezeLookaheadLimit)||3});
+  }
   return{
     results,ranked,
     best:ranked[0]||null,
+    freezeStarts,
+    checkedNibFreeze:checkNibFreeze,
     evaluatedCount:tiles.length,
     plannedCount,
     withLookahead,
     resolvedPillars
   };
+}
+
+// =====================================================
+// NIBBLER FREEZE-AND-RUN WAVE START FINDER
+// =====================================================
+const WS_NIB_BOX_CENTER={x:10,y:13,size:1};
+const WS_NIB_BARRAGE_RANGE=10;
+
+function wsNibblerBoxCoverage(x,y,region){
+  let count=0;
+  for(let nx=9;nx<=11;nx++){
+    for(let ny=12;ny<=14;ny++){
+      if(playerHasLOS(region,x,y,{x:nx,y:ny,size:1},WS_NIB_BARRAGE_RANGE))count++;
+    }
+  }
+  return count;
+}
+
+function wsSimulateFreezeStart(parsed,castPos,settlePos,region){
+  let mobs=wsBuildInitialMobs(parsed);
+  let player={x:castPos.x,y:castPos.y,size:1};
+  let arrived=(castPos.x===settlePos.x&&castPos.y===settlePos.y);
+  let moveTicks=0,idleTicks=0,tick=0;
+  let movePath=[{x:player.x,y:player.y}];
+  let tickPositions=[{x:player.x,y:player.y}]; // index 0 = T+1 (cast tick)
+  let castSeeingStyles=new Set(),castBigStyles=new Set(),castBlob=false,castSecMelee=false;
+  let castSeeingTypes=[];
+  let runStyles=new Set(),runBlob=false;
+  let multiStyleTicks=0,tripleStyleTicks=0,bigConflictTicks=0,blobMixTicks=0,batConflictTicks=0;
+  let blobSeesAtT4WhileMoving=false;
+
+  for(let t=1;t<=38;t++){
+    tick=t;
+    let wasMoving=false;
+    if(t>=2&&!arrived){
+      wasMoving=true;
+      moveTicks++;
+      let s1=osrsWalkStep(player.x,player.y,settlePos.x,settlePos.y,region);
+      if(!s1){arrived=true}
+      else{
+        player.x=s1.x;player.y=s1.y;movePath.push({x:player.x,y:player.y});
+        if(player.x===settlePos.x&&player.y===settlePos.y){arrived=true}
+        else{
+          let s2=osrsWalkStep(player.x,player.y,settlePos.x,settlePos.y,region);
+          if(s2){player.x=s2.x;player.y=s2.y;movePath.push({x:player.x,y:player.y})}
+          if(player.x===settlePos.x&&player.y===settlePos.y)arrived=true;
+        }
+      }
+      tickPositions.push({x:player.x,y:player.y});
+    }
+    let movedAny=false;
+    for(let mob of mobs){
+      if(wsMoveMobStep(mob,player,region,mobs))movedAny=true;
+    }
+    let tickFixed=new Set(),tickBig=new Set(),tickBlob=false;
+    let allSeeingFired=true;
+    for(let mob of mobs){
+      mob.attackDelay--;
+      mob.hasLOS=mobHasLOS(region,mob,player);
+      if(mob.hasLOS){
+        if(mob.firstSightTick===null)mob.firstSightTick=t;
+        if(mob.attackDelay<=0){
+          if(mob.firstAttackTick===null)mob.firstAttackTick=t;
+          mob.lastAttackTick=t;
+          mob.attackDelay=mob.atkSpeed;
+        }
+        if(mob.firstAttackTick===null)allSeeingFired=false;
+        if(t===1){
+          castSeeingTypes.push(mob.type);
+          if(canUseSecondaryMelee(mob,player))castSecMelee=true;
+          if(mob.type==='blob')castBlob=true;
+          else{
+            castSeeingStyles.add(mob.style);
+            if(mob.type==='mager'||mob.type==='ranger'||mob.type==='meleer')castBigStyles.add(mob.style);
+          }
+        }else if(wasMoving&&!arrived){
+          if(mob.type==='blob'){
+            runBlob=true;tickBlob=true;
+            if(t>=4&&castBlob)blobSeesAtT4WhileMoving=true;
+          }else{
+            runStyles.add(mob.style);
+            tickFixed.add(mob.style);
+            if(mob.type==='mager'||mob.type==='ranger'||mob.type==='meleer')tickBig.add(mob.style);
+          }
+        }
+      }
+    }
+    if(wasMoving&&!arrived){
+      if(tickFixed.size>=3)tripleStyleTicks++;
+      if(tickBig.size>=2)bigConflictTicks++;
+      else if(tickFixed.size>=2)batConflictTicks++;
+      if(tickFixed.size>=2)multiStyleTicks++;
+      if(tickBlob&&tickFixed.size>=1)blobMixTicks++;
+    }
+    if(arrived&&t>=2){
+      if(!movedAny&&allSeeingFired){
+        idleTicks++;
+        if(idleTicks>=2)break;
+      }else{
+        idleTicks=0;
+      }
+    }
+  }
+  let settledTick=Math.max(0,tick-idleTicks);
+  let castRisk=0;
+  if(castSecMelee)castRisk+=55;
+  if(castBigStyles.size>=2)castRisk+=65;
+  else if(castSeeingStyles.size>=2)castRisk+=42;
+
+  let runRisk=0;
+  if(tripleStyleTicks>0)runRisk+=50+tripleStyleTicks*25;
+  if(bigConflictTicks>0)runRisk+=35+bigConflictTicks*22;
+  if(blobMixTicks>0)runRisk+=22+blobMixTicks*14;
+  if(batConflictTicks>0)runRisk+=14+batConflictTicks*10;
+  if(blobSeesAtT4WhileMoving)runRisk+=12;
+  runRisk+=Math.min(8,Math.max(0,moveTicks-1)*2);
+
+  let castSafe=(castBigStyles.size<2&&castSeeingStyles.size<2&&!castSecMelee);
+  let runSafe=(tripleStyleTicks===0&&bigConflictTicks===0&&blobMixTicks===0&&batConflictTicks===0&&!blobSeesAtT4WhileMoving);
+  let castStyle=[...castSeeingStyles][0];
+  let castPrayer=castSeeingStyles.size===1?(castStyle==='magic'?'mage':castStyle):(castSeeingStyles.size===0?'none':'danger');
+
+  let ev=wsEvaluateSnapshot(mobs,player,region,settledTick,{
+    runRisk:castRisk+runRisk,
+    moveTicks,
+    movePath,
+    runExposureStyles:[...runStyles,...(runBlob?['blob']:[])]
+  });
+  ev.isFreezeStart=true;
+  ev.castPos={x:castPos.x,y:castPos.y};
+  ev.castPrayer=castPrayer;
+  ev.castSeeingTypes=castSeeingTypes;
+  ev.castBlob=castBlob;
+  ev.castSafe=castSafe;
+  ev.runSafe=runSafe;
+  ev.castRisk=castRisk;
+  ev.freezeRunRisk=runRisk;
+  ev.freezeMoveTicks=moveTicks;
+  ev.freezeMovePath=movePath;
+  ev.freezeTickPositions=tickPositions;
+  ev.freezeRunStyles=[...runStyles,...(runBlob?['blob']:[])];
+  return ev;
+}
+
+function wsFindNibFreezeStarts(parsed,region,options){
+  let includeAll=!!(options&&options.includeAll);
+  let withLookahead=!!(options&&options.withLookahead);
+  let limit=(options&&options.freezeLookaheadLimit)||3;
+  let initialMobs=wsBuildInitialMobs(parsed);
+  let candidates=wsGetCandidateTiles(region,initialMobs,includeAll);
+  let hasPillars=region.pillars&&region.pillars.length>0;
+
+  // Find tiles with Ice Barrage LOS to the Nibbler spawn box (9-11, 12-14)
+  let castPool=candidates.filter(t=>{
+    if(hasPillars&&wsMinPillarDist(t.x,t.y,region.pillars)>1)return false;
+    return playerHasLOS(region,t.x,t.y,WS_NIB_BOX_CENTER,WS_NIB_BARRAGE_RANGE)&&wsNibblerBoxCoverage(t.x,t.y,region)>=7;
+  });
+  if(!castPool.length){
+    castPool=candidates.filter(t=>{
+      if(hasPillars&&wsMinPillarDist(t.x,t.y,region.pillars)>2)return false;
+      return playerHasLOS(region,t.x,t.y,WS_NIB_BOX_CENTER,WS_NIB_BARRAGE_RANGE)&&wsNibblerBoxCoverage(t.x,t.y,region)>=7;
+    });
+  }
+
+  // Fast T=1 cast-tick safety filter
+  let safeCasts=[];
+  for(let ct of castPool){
+    let mobs1=wsBuildInitialMobs(parsed);
+    let p1={x:ct.x,y:ct.y,size:1};
+    for(let m of mobs1)wsMoveMobStep(m,p1,region,mobs1);
+    let styles=new Set(),secMelee=false;
+    for(let m of mobs1){
+      if(mobHasLOS(region,m,p1)){
+        if(canUseSecondaryMelee(m,p1))secMelee=true;
+        if(m.type!=='blob')styles.add(m.style);
+      }
+    }
+    if(!secMelee&&styles.size<=1)safeCasts.push(ct);
+  }
+
+  let safeStarts=[];
+  for(let ct of safeCasts){
+    for(let st of candidates){
+      if(chebyshev(ct.x,ct.y,st.x,st.y)>4)continue;
+      let ev=wsSimulateFreezeStart(parsed,ct,st,region);
+      if(ev.castSafe&&ev.runSafe)safeStarts.push(ev);
+    }
+  }
+  const magicTileBonus=p=>(p.x===17&&(p.y===5||p.y===6))?0:1;
+  safeStarts.sort((a,b)=>{
+    if(a.stepDanger!==b.stepDanger)return a.stepDanger-b.stepDanger;
+    if(a.freezeMoveTicks!==b.freezeMoveTicks)return a.freezeMoveTicks-b.freezeMoveTicks;
+    if(magicTileBonus(a.castPos)!==magicTileBonus(b.castPos))return magicTileBonus(a.castPos)-magicTileBonus(b.castPos);
+    return wsCompareResults(a,b);
+  });
+
+  let picked=[],seenSig=new Set();
+  for(let ev of safeStarts){
+    let sig=`${wsBoardSignature(ev,region)}|${ev.castPrayer}`;
+    if(seenSig.has(sig))continue;
+    seenSig.add(sig);
+    if(withLookahead){
+      ev.plan=wsPlanSolve(ev,region);
+    }
+    picked.push(ev);
+    if(picked.length>=limit)break;
+  }
+  if(withLookahead){
+    picked.sort(wsComparePlannedResults);
+  }
+  for(let i=0;i<picked.length;i++)picked[i].freezeRank=i+1;
+  return picked;
 }
 
 // =====================================================
@@ -3355,6 +3587,7 @@ let facingSouth=true;
 let appMode='autozuk'; // 'autozuk' | 'wavestart'
 let waveStartMode=false, waveStartHidden=false;
 let waveStartResults={}, waveStartRanked=[];
+let waveStartFreezeStarts=[], waveStartSelectedFreeze=null, waveStartCheckedNibFreeze=false;
 let waveStartSelected=null, waveStartAdhocResult=null;
 let waveStartView='settled'; // 'settled' | 'initial'
 let waveStartActiveStep=0; // 0-indexed step into active result's solve plan
@@ -4512,7 +4745,7 @@ function toggleHideAutozuk(){
 function ensureTickGridView(){if(!document.getElementById('detailPanel').classList.contains('detail-hidden'))closeTileDetail()}
 function stepTick(){if(practiceState.open)closePracticeMode(true);let r=ensureSim();if(!r)return;ensureTickGridView();if(r==='created')return;simulateTick()}
 function togglePlay(){if(practiceState.open)closePracticeMode(true);let r=ensureSim();if(!r)return;ensureTickGridView();if(playing)stopPlay();else{playing=true;document.getElementById('btnPlay').textContent='⏸ PAUSE';document.getElementById('btnPlay').classList.remove('btn-primary');document.getElementById('btnPlay').classList.add('btn-secondary');startPlay()}}
-function startPlay(){let speed=parseInt(document.getElementById('speedSlider').value),interval=Math.max(16,Math.floor(1000/speed));playInterval=setInterval(()=>{if(!sim){stopPlay();return}simulateTick();if(sim.stationaryMode&&waveStartWatchStopTick!==null&&sim.tick>=waveStartWatchStopTick){waveStartWatchStopTick=null;stopPlay();setStatus(`Wave settled at tick ${sim.tick}.`,'info');return}if(sim.mobs.every(m=>m.dead)){stopPlay();setStatus(`All mobs dead at tick ${sim.tick}!`,'info')}},interval)}
+function startPlay(){let speed=parseInt(document.getElementById('speedSlider').value),interval=Math.max(16,Math.floor(1000/speed));playInterval=setInterval(()=>{if(!sim){stopPlay();return}if(sim.wsFreezeTickPositions){let nextRel=(sim.tick+1)-15;let idx=Math.min(Math.max(0,nextRel-1),sim.wsFreezeTickPositions.length-1);let pt=sim.wsFreezeTickPositions[idx];if(pt){sim.player.x=pt.x;sim.player.y=pt.y}}simulateTick();if(sim.stationaryMode&&waveStartWatchStopTick!==null&&sim.tick>=waveStartWatchStopTick){waveStartWatchStopTick=null;stopPlay();setStatus(`Wave settled at tick ${sim.tick}.`,'info');return}if(sim.mobs.every(m=>m.dead)){stopPlay();setStatus(`All mobs dead at tick ${sim.tick}!`,'info')}},interval)}
 function stopPlay(){playing=false;waveStartWatchStopTick=null;if(playInterval)clearInterval(playInterval);playInterval=null;document.getElementById('btnPlay').textContent='▶ PLAY';document.getElementById('btnPlay').classList.add('btn-primary');document.getElementById('btnPlay').classList.remove('btn-secondary');if(appMode==='wavestart')updateWaveStartCanvasBar()}
 function runTicks(n){if(!ensureSim())return;stopPlay();for(let i=0;i<n;i++){simulateTick();if(sim.mobs.every(m=>m.dead)){setStatus(`All mobs dead at tick ${sim.tick}!`,'info');break}}}
 document.getElementById('speedSlider').addEventListener('input',function(){document.getElementById('speedLabel').textContent=`${this.value} t/s`;if(playing){clearInterval(playInterval);startPlay()}});
@@ -4878,6 +5111,7 @@ function waveStartHeatValue(score){
 }
 
 function getActiveWaveStartResult(){
+  if(waveStartSelectedFreeze)return waveStartSelectedFreeze;
   if(!waveStartSelected)return null;
   let key=`${waveStartSelected.x},${waveStartSelected.y}`;
   if(waveStartResults[key])return waveStartResults[key];
@@ -4923,6 +5157,63 @@ function drawWaveStartSnapshot(res){
   }
   ctx.setLineDash([]);
   ctx.globalAlpha=1;
+
+  // Pass 1a: if viewing a Nibbler Freeze Start (Step 1), draw Nibbler spawn box, Ice Barrage line, cast tile, and run-back path
+  if(res.isFreezeStart&&(!step||step.stepNum===1)&&res.castPos){
+    let nbx=(9-ARENA_X_MIN)*TILE_SIZE+1,nby=(12-ARENA_Y_MIN)*TILE_SIZE+1;
+    ctx.fillStyle='rgba(92,200,255,0.12)';
+    ctx.fillRect(nbx,nby,3*TILE_SIZE-2,3*TILE_SIZE-2);
+    ctx.strokeStyle='rgba(92,200,255,0.65)';
+    ctx.lineWidth=1.5;
+    ctx.setLineDash([4,3]);
+    ctx.strokeRect(nbx,nby,3*TILE_SIZE-2,3*TILE_SIZE-2);
+    ctx.setLineDash([]);
+    ctx.fillStyle='#7cd8ff';
+    ctx.font='bold 8px JetBrains Mono';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    drawFlipText('NIBS',nbx+1.5*TILE_SIZE-1,nby+1.5*TILE_SIZE-1);
+
+    let castCx=(res.castPos.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+    let castCy=(res.castPos.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+    let nibCx=(10-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+    let nibCy=(13-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+    ctx.strokeStyle='rgba(124,216,255,0.75)';
+    ctx.lineWidth=2;
+    ctx.setLineDash([3,4]);
+    ctx.beginPath();
+    ctx.moveTo(castCx,castCy);
+    ctx.lineTo(nibCx,nibCy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if(res.freezeMovePath&&res.freezeMovePath.length>1){
+      ctx.strokeStyle='rgba(92,200,255,0.9)';
+      ctx.lineWidth=2.5;
+      ctx.setLineDash([5,3]);
+      ctx.beginPath();
+      for(let i=0;i<res.freezeMovePath.length;i++){
+        let pt=res.freezeMovePath[i];
+        let cx=(pt.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+        let cy=(pt.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+        if(i===0)ctx.moveTo(cx,cy);else ctx.lineTo(cx,cy);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // Cast tile highlight (❄) when distinct from settle tile
+    if(res.castPos.x!==snap.x||res.castPos.y!==snap.y){
+      let cbx=(res.castPos.x-ARENA_X_MIN)*TILE_SIZE,cby=(res.castPos.y-ARENA_Y_MIN)*TILE_SIZE;
+      ctx.fillStyle='rgba(92,200,255,0.32)';
+      ctx.fillRect(cbx+1,cby+1,TILE_SIZE-2,TILE_SIZE-2);
+      ctx.strokeStyle='#7cd8ff';
+      ctx.lineWidth=2;
+      ctx.strokeRect(cbx+0.5,cby+0.5,TILE_SIZE-1,TILE_SIZE-1);
+      ctx.fillStyle='#dff6ff';
+      ctx.font=`bold ${Math.max(9,TILE_SIZE-6)}px JetBrains Mono`;
+      ctx.textAlign='center';ctx.textBaseline='middle';
+      drawFlipText('❄',castCx,castCy);
+    }
+  }
 
   // Pass 1b: if this step has a safe behind-pillar setup move, draw it in teal first
   if(step&&step.setupPath&&step.setupPath.length>1){
@@ -5099,6 +5390,7 @@ function setWaveStartView(view){
 function clearWaveStartState(clearStatus){
   waveStartMode=false;waveStartHidden=false;
   waveStartResults={};waveStartRanked=[];
+  waveStartFreezeStarts=[];waveStartSelectedFreeze=null;waveStartCheckedNibFreeze=false;
   waveStartSelected=null;waveStartAdhocResult=null;
   waveStartActiveStep=0;
   waveStartWatchStopTick=null;
@@ -5247,13 +5539,17 @@ function runWaveStartFinder(){
 
   let pillarOnly=document.getElementById('wsPillarOnly')?.checked!==false;
   let withLookahead=document.getElementById('wsPlanSolve')?.checked!==false;
+  let checkNibFreeze=document.getElementById('wsNibFreeze')?.checked===true;
   let t0=performance.now();
-  let solved=solveWaveStart(code,pillars,{includeAll:!pillarOnly,withLookahead});
+  let solved=solveWaveStart(code,pillars,{includeAll:!pillarOnly,withLookahead,checkNibFreeze});
   let elapsed=Math.max(1,Math.round(performance.now()-t0));
   if(solved.error){setStatus(solved.error,'error');return}
 
   waveStartResults=solved.results;
   waveStartRanked=solved.ranked;
+  waveStartFreezeStarts=solved.freezeStarts||[];
+  waveStartCheckedNibFreeze=!!solved.checkedNibFreeze;
+  waveStartSelectedFreeze=null;
   waveStartMode=true;
   waveStartHidden=false;
   waveStartAdhocResult=null;
@@ -5264,22 +5560,53 @@ function runWaveStartFinder(){
 
   let statusEl=document.getElementById('waveStartStatus');
   if(solved.best){
-    waveStartSelected={x:solved.best.x,y:solved.best.y};
-    playerPlacement={x:solved.best.x,y:solved.best.y};
+    // Prefer a safe nibbler freeze start automatically when its solve is within 3 points of the best stationary start
+    let topFreeze=waveStartFreezeStarts[0]||null;
+    let useFreeze=false;
+    if(topFreeze){
+      let fScore=topFreeze.plan?topFreeze.plan.combinedScore:topFreeze.stepDanger;
+      let bScore=solved.best.plan?solved.best.plan.combinedScore:solved.best.score;
+      if(fScore<=bScore+3)useFreeze=true;
+    }
+    let chosen=useFreeze?topFreeze:solved.best;
+    if(useFreeze)waveStartSelectedFreeze=topFreeze;
+    waveStartSelected={x:chosen.x,y:chosen.y};
+    playerPlacement={x:chosen.x,y:chosen.y};
     if(statusEl){
-      if(solved.best.plan){
-        statusEl.textContent=`Best: (${solved.best.x},${solved.best.y}) — Solve ${solved.best.plan.combinedScore} (start ${solved.best.score}, peak ${solved.best.plan.peakStepScore}) · ${solved.evaluatedCount} tiles, ${solved.plannedCount} planned in ${elapsed}ms`;
+      let freezeNote=waveStartCheckedNibFreeze?(waveStartFreezeStarts.length?` · ${waveStartFreezeStarts.length} ❄ freeze start${waveStartFreezeStarts.length===1?'':'s'}`:' · no safe ❄ freeze'):'';
+      if(chosen.plan){
+        let label=useFreeze?`❄ (${chosen.castPos.x},${chosen.castPos.y})→(${chosen.x},${chosen.y})`:`(${chosen.x},${chosen.y})`;
+        statusEl.textContent=`Best: ${label} — Solve ${chosen.plan.combinedScore} (start ${chosen.score}, peak ${chosen.plan.peakStepScore}) · ${solved.evaluatedCount} tiles${freezeNote} in ${elapsed}ms`;
       }else{
-        statusEl.textContent=`Best: (${solved.best.x},${solved.best.y}) — ${solved.best.seeingCount} seeing, score ${solved.best.score} (${solved.evaluatedCount} tiles in ${elapsed}ms)`;
+        statusEl.textContent=`Best: (${chosen.x},${chosen.y}) — ${chosen.seeingCount} seeing, score ${chosen.score} (${solved.evaluatedCount} tiles${freezeNote} in ${elapsed}ms)`;
       }
     }
     renderWaveStartTopList();
-    showWaveStartDetail(solved.best.x,solved.best.y);
+    showWaveStartDetail(chosen.x,chosen.y);
   }else{
     waveStartSelected=null;
     if(statusEl)statusEl.textContent='No valid starting tiles found.';
     renderWaveStartTopList();
   }
+  render();
+}
+
+function selectWaveStartFreeze(idx){
+  let f=waveStartFreezeStarts[idx];
+  if(!f)return;
+  if(sim){
+    stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
+    document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';
+    syncStatusBox();
+  }
+  waveStartSelectedFreeze=f;
+  waveStartSelected={x:f.x,y:f.y};
+  waveStartAdhocResult=null;
+  playerPlacement={x:f.x,y:f.y};
+  waveStartActiveStep=0;
+  waveStartView='settled';
+  showWaveStartDetail(f.x,f.y);
+  renderWaveStartTopList();
   render();
 }
 
@@ -5300,6 +5627,7 @@ function selectWaveStartTile(x,y){
     syncStatusBox();
   }
   playerPlacement={x,y};
+  waveStartSelectedFreeze=null;
   waveStartActiveStep=0;
   waveStartView='settled';
   let withLookahead=document.getElementById('wsPlanSolve')?.checked!==false;
@@ -5336,10 +5664,13 @@ function selectWaveStartTile(x,y){
 function watchWaveStartMovement(){
   let active=getActiveWaveStartResult();
   if(!active)return;
-  playerPlacement={x:active.x,y:active.y};
+  playerPlacement=active.isFreezeStart&&active.castPos?{x:active.castPos.x,y:active.castPos.y}:{x:active.x,y:active.y};
   stopPlay();sim=null;
   let r=ensureSim();
   if(!r)return;
+  if(active.isFreezeStart&&active.freezeTickPositions){
+    sim.wsFreezeTickPositions=active.freezeTickPositions;
+  }
   ensureTickGridView();
   // Pause automatically right after mobs reach their settled tick (spawn tick 15 + settledTick)
   waveStartWatchStopTick=15+Math.max(1,active.settledTick+1);
@@ -5354,11 +5685,34 @@ function renderWaveStartTopList(){
   let container=document.getElementById('waveStartTopList');
   if(!container)return;
   if(!waveStartRanked.length){container.innerHTML='';return}
+  let html='';
+  if(waveStartCheckedNibFreeze){
+    html+=`<div class="ws-section-title" style="margin-top:4px;color:#7cd8ff"><span>❄ Nibbler Freeze Starts</span><span>T+1 · Solve</span></div>`;
+    if(!waveStartFreezeStarts.length){
+      html+=`<div class="ws-freeze-empty">No safe T+1 nibbler freeze found — use a stationary start below.</div>`;
+    }else{
+      for(let i=0;i<waveStartFreezeStarts.length;i++){
+        let f=waveStartFreezeStarts[i];
+        let isSel=(waveStartSelectedFreeze===f);
+        let sameTile=(f.castPos.x===f.x&&f.castPos.y===f.y);
+        let tileLbl=sameTile?`(${f.x},${f.y}) stay`:`(${f.castPos.x},${f.castPos.y})→(${f.x},${f.y})`;
+        let prayLbl=f.castPrayer==='none'?'free':f.castPrayer;
+        let sc=f.plan?f.plan.combinedScore:f.stepDanger;
+        let tier=f.plan?(f.plan.peakStepScore<=15?'safe':f.plan.peakStepScore<=28?'good':f.plan.peakStepScore<=45?'warn':'bad'):f.tier;
+        html+=`<button type="button" class="ws-top-item freeze${isSel?' active':''}" onclick="selectWaveStartFreeze(${i})">
+          <span class="ws-top-rank" style="color:#7cd8ff">❄</span>
+          <span class="ws-top-tile">${tileLbl}</span>
+          <span class="ws-badge ${tier}" style="font-size:8px;padding:1px 4px">${prayLbl}</span>
+          <span class="ws-top-meta">${f.freezeMoveTicks}t · ${sc}</span>
+        </button>`;
+      }
+    }
+  }
   let top=waveStartRanked.slice(0,6);
   let hasPlan=top.some(t=>!!t.plan);
-  let html=`<div class="ws-section-title" style="margin-top:4px"><span>Top Start Tiles</span><span>${hasPlan?'See · Solve':'Seeing / Score'}</span></div>`;
+  html+=`<div class="ws-section-title" style="margin-top:${waveStartCheckedNibFreeze?'8px':'4px'}"><span>${waveStartCheckedNibFreeze?'Stationary Start Tiles':'Top Start Tiles'}</span><span>${hasPlan?'See · Solve':'Seeing / Score'}</span></div>`;
   for(let item of top){
-    let isSel=waveStartSelected&&waveStartSelected.x===item.x&&waveStartSelected.y===item.y;
+    let isSel=!waveStartSelectedFreeze&&waveStartSelected&&waveStartSelected.x===item.x&&waveStartSelected.y===item.y;
     let meta=item.plan?`${item.seeingCount} · ${item.plan.combinedScore}`:`${item.seeingCount} · ${item.score}`;
     let badgeText=item.plan?(item.plan.singlePrayerAllWave?'1-PRAYER':(item.plan.peakStepScore<=25?'CLEAN':item.verdict)):item.verdict;
     let badgeTier=item.plan?(item.plan.peakStepScore<=15?'safe':item.plan.peakStepScore<=28?'good':item.plan.peakStepScore<=45?'warn':'bad'):item.tier;
@@ -5442,8 +5796,27 @@ function showWaveStartDetail(x,y){
   let activeStep=getActiveWaveStartStep(res);
   let view=activeStep||res;
 
-  let rankText=res.rank?`Rank #${res.rank}`:'Custom Tile';
+  let rankText=res.isFreezeStart?`❄ Freeze #${res.freezeRank||1}`:(res.rank?`Rank #${res.rank}`:'Custom Tile');
   let startScoreClass=res.score<=12?'good':res.score<=35?'warn':'bad';
+
+  let freezeBoxHtml='';
+  if(res.isFreezeStart&&res.castPos){
+    let isMagicTile=(res.castPos.x===17&&(res.castPos.y===5||res.castPos.y===6));
+    let castNames={mage:'Protect from Magic',range:'Protect from Missiles',melee:'Protect from Melee'};
+    let castIcon=(res.castPrayer==='mage'||res.castPrayer==='range'||res.castPrayer==='melee')?`<img src="${PRAYER_IMG_DATA[res.castPrayer]}" alt="">`:'';
+    let castPrayText=res.castPrayer==='none'?'No overhead needed on T+1 (0 fixed styles see cast tile)':`Pray <strong>${castNames[res.castPrayer]}</strong> on T+1 while casting`;
+    let sameTile=(res.castPos.x===res.x&&res.castPos.y===res.y);
+    let moveLine=sameTile
+      ?`<strong>T+2:</strong> Stay on <strong>(${res.x},${res.y})</strong> — already safe after casting!`
+      :`<strong>T+2:</strong> Run <strong>${htmlEscape(wsDirectionText(res.castPos.x,res.castPos.y,res.x,res.y))}</strong> → <strong>(${res.x},${res.y})</strong> (${res.freezeMoveTicks}t, safe)`;
+    let blobNote=res.castBlob?`<div class="ws-freeze-sub">Note: Blob scans cast tile on T+1 — ducking behind pillar before T+4 cancels its attack.</div>`:'';
+    freezeBoxHtml=`<div class="ws-freeze-box">
+      <div class="ws-freeze-head"><span>❄ Nibbler Freeze Start</span><span>${sameTile?'0t Stay':res.freezeMoveTicks+'t Run'}</span></div>
+      <div class="ws-freeze-row">${castIcon}<span><strong>T+1:</strong> Cast Ice Barrage from <strong>(${res.castPos.x},${res.castPos.y})</strong>${isMagicTile?' (Magic Tile)':''} · ${castPrayText}</span></div>
+      <div class="ws-freeze-row"><span>${moveLine}</span></div>
+      ${blobNote}
+    </div>`;
+  }
 
   let planHtml='';
   if(plan&&plan.steps&&plan.steps.length){
@@ -5572,12 +5945,13 @@ function showWaveStartDetail(x,y){
 
   dp.innerHTML=`
     <div class="ws-header-row">
-      <h3 style="margin-bottom:0">Start (${x}, ${y})</h3>
+      <h3 style="margin-bottom:0">${res.isFreezeStart?`❄ (${res.castPos.x},${res.castPos.y}) → (${x},${y})`:`Start (${x}, ${y})`}</h3>
       <div style="display:flex;align-items:center;gap:5px">
         <span style="font-size:9px;color:var(--text-dim)">${rankText}</span>
         <span class="ws-badge ${view.tier}">${htmlEscape(view.verdict)}</span>
       </div>
     </div>
+    ${freezeBoxHtml}
     ${wsPrayerSummaryHtml(view)}
     ${flickHtml}
     <div class="ws-view-bar">

@@ -267,6 +267,20 @@ assert(itRes.url === 'https://infernotrainer.com/?wave=74&mager=[[23,12]]&ranger
 const itEmpty = buildInfernoTrainerUrl('OOOOOOOOO');
 assert(!!itEmpty.error, 'buildInfernoTrainerUrl rejects all-empty spawn code');
 
+// 16. Nibbler freeze-and-run start finder
+const nibWave = solveWaveStart('X1B2OM3Y5OR6OY4', {S:true,W:true,N:true}, {withLookahead:true, checkNibFreeze:true});
+assert(nibWave.checkedNibFreeze && nibWave.freezeStarts && nibWave.freezeStarts.length > 0,
+  'X1B2OM3Y5OR6OY4 finds safe nibbler freeze start(s) (' + (nibWave.freezeStarts && nibWave.freezeStarts.length) + ')');
+const bestNib = nibWave.freezeStarts[0];
+assert(bestNib.isFreezeStart && bestNib.castSafe && bestNib.runSafe && bestNib.plan && bestNib.plan.solved,
+  'X1B2OM3Y5OR6OY4 best freeze start (' + bestNib.castPos.x + ',' + bestNib.castPos.y + ')->(' + bestNib.x + ',' + bestNib.y + ') is cast-safe, run-safe, and solves cleanly (solve=' + bestNib.plan.combinedScore + ')');
+assert(bestNib.plan.combinedScore <= 24,
+  'X1B2OM3Y5OR6OY4 freeze start keeps clean solve score (' + bestNib.plan.combinedScore + ')');
+
+const magicTileWave = solveWaveStart('Y5OOM3OY6B2R1X4', {S:true,W:true,N:true}, {withLookahead:true, checkNibFreeze:true});
+assert(magicTileWave.freezeStarts.length > 0 && magicTileWave.freezeStarts[0].castPos.x === 17 && magicTileWave.freezeStarts[0].castPos.y === 5,
+  'Y5OOM3OY6B2R1X4 finds classic Magic Tile (17,5) freeze start -> (' + (magicTileWave.freezeStarts[0] && magicTileWave.freezeStarts[0].x + ',' + magicTileWave.freezeStarts[0].y) + ')');
+
 globalThis.__tests = tests;
 `;
 
