@@ -348,6 +348,16 @@ const ob4Plan = wsPlanSolve(ob4_185, fullRegion);
 assert(ob4Plan.solved && ob4Plan.steps[2] && ob4Plan.steps[2].killTarget.type === 'mager' && ob4Plan.steps[2].seeingCount === 1,
   'OB4OX5B3R1OM2O @(18,5) kills Mager 1v1 on Step 3 (avoiding mid-flick revives)');
 
+// 24. Multi-step RuneLite tilemarker export (deduplicates tiles, includes Cast/Start/Align/Steps)
+const tmFreeze = buildWaveStartTilemarkers(nibWave.freezeStarts[0]);
+assert(tmFreeze.length >= 3 && tmFreeze[0].regionId === 9043 && tmFreeze[0].label.startsWith('Cast'),
+  'buildWaveStartTilemarkers exports Cast + Start + Step markers (' + tmFreeze.map(m => m.label).join(' | ') + ')');
+assert(tmFreeze[0].regionX === nibWave.freezeStarts[0].castPos.x + 16 && tmFreeze[0].regionY === 47 - nibWave.freezeStarts[0].castPos.y,
+  'buildWaveStartTilemarkers maps Inferno regionX/regionY accurately');
+const tmStack = buildWaveStartTilemarkers({x:18, y:5, plan: nPlan});
+assert(tmStack.some(m => m.label.includes('Align')),
+  'buildWaveStartTilemarkers includes behind-pillar Align tilemarker when setupPos is used');
+
 globalThis.__tests = tests;
 `;
 

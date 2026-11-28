@@ -487,7 +487,7 @@ dialog.ws-weights-dialog::backdrop{background:#05050bdd;overflow:hidden;overscro
           <button class="practice-close-btn" onclick="closePracticeMode(true)" title="Close practice" aria-label="Close practice">X</button>
         </div>
         <button class="btn btn-secondary" id="practiceToggleBtn" style="width:100%;font-size:10px;padding:7px" onclick="openPracticeMode()">PRACTICE</button>
-        <button class="btn btn-secondary" style="width:100%;font-size:10px;padding:7px;margin-top:6px" onclick="exportTilemarker()">EXPORT TILEMARKER</button>
+        <button class="btn btn-secondary" id="exportTilemarkerBtn" style="width:100%;font-size:10px;padding:7px;margin-top:6px" onclick="exportTilemarker()">EXPORT TILEMARKER</button>
         <div style="display:flex;gap:4px;margin-top:6px">
           <button type="button" class="btn btn-secondary" id="btnInfernoTrainer" style="flex:1;font-size:10px;padding:7px" onclick="openInfernoTrainer()" title="Open this wave's spawns on infernotrainer.com to practice">INFERNO TRAINER ↗</button>
           <button type="button" class="btn btn-secondary" id="btnCopyInfernoTrainer" style="padding:7px 9px;font-size:10px;letter-spacing:0;flex-shrink:0" onclick="copyInfernoTrainerUrl()" title="Copy infernotrainer.com practice link">COPY</button>
@@ -906,6 +906,77 @@ function buildInfernoTrainerUrl(spawnCode){
   if(total===0)return{error:'No monsters in spawn code'};
   let url=`https://infernotrainer.com/?wave=74&mager=${JSON.stringify(mager)}&ranger=${JSON.stringify(ranger)}&melee=${JSON.stringify(melee)}&blob=${JSON.stringify(blob)}&bat=${JSON.stringify(bat)}&copyable`;
   return{url,total,counts:{mager:mager.length,ranger:ranger.length,melee:melee.length,blob:blob.length,bat:bat.length},parsed};
+}
+
+function buildWaveStartTilemarkers(res){
+  if(!res)return[];
+  let entries=[],byKey=new Map();
+  function addTag(x,y,color,tag,stepNum){
+    let key=`${x},${y}`;
+    let rec=byKey.get(key);
+    if(!rec){
+      rec={x,y,color,tags:[],stepNums:[]};
+      byKey.set(key,rec);
+      entries.push(rec);
+    }
+    if(tag&&!rec.tags.includes(tag))rec.tags.push(tag);
+    if(stepNum!==null&&stepNum!==undefined&&!rec.stepNums.includes(stepNum))rec.stepNums.push(stepNum);
+  }
+  function formatStepRanges(nums){
+    if(!nums.length)return '';
+    let sorted=nums.slice().sort((a,b)=>a-b);
+    let parts=[],start=sorted[0],prev=sorted[0];
+    for(let i=1;i<sorted.length;i++){
+      if(sorted[i]===prev+1){prev=sorted[i]}
+      else{parts.push(start===prev?`S${start}`:`S${start}-${prev}`);start=prev=sorted[i]}
+    }
+    parts.push(start===prev?`S${start}`:`S${start}-${prev}`);
+    return parts.join(',');
+  }
+
+  if(res.isFreezeStart&&res.castPos){
+    let prayLbl=res.castPrayer==='none'?'Free':(res.castPrayer==='mage'?'Mage':res.castPrayer==='range'?'Range':res.castPrayer==='melee'?'Melee':'');
+    addTag(res.castPos.x,res.castPos.y,'#FF5CC8FF',prayLbl?`Cast (${prayLbl})`:'Cast',null);
+  }
+  let steps=(res.plan&&res.plan.steps&&res.plan.steps.length)?res.plan.steps:null;
+  if(steps){
+    for(let s of steps){
+      if(s.setupPos){
+        addTag(s.setupPos.x,s.setupPos.y,'#FF38D9A9',`S${s.stepNum} Align`,null);
+      }
+      let isStart=(s.stepNum===1);
+      let color=isStart?'#FF51B4BA':'#FFFFB74D';
+      let tag=isStart?'Start':(s.walkOnly?`S${s.stepNum} (Walk)`:null);
+      addTag(s.x,s.y,color,tag,s.walkOnly?null:s.stepNum);
+    }
+  }else{
+    addTag(res.x,res.y,'#FF51B4BA','Start',null);
+  }
+
+  return entries.map(rec=>{
+    let labelParts=[];
+    for(let t of rec.tags)labelParts.push(t);
+    let stepStr=formatStepRanges(rec.stepNums);
+    if(stepStr){
+      if(rec.tags.includes('Start')){
+        // If staying on Start for multiple steps, show "Start (S1-2)"; if only S1, just "Start"
+        if(rec.stepNums.length>1){
+          let idx=labelParts.indexOf('Start');
+          labelParts[idx]=`Start (${stepStr})`;
+        }
+      }else{
+        labelParts.push(stepStr);
+      }
+    }
+    return{
+      regionId:9043,
+      regionX:rec.x+16,
+      regionY:47-rec.y,
+      z:0,
+      color:rec.color,
+      label:labelParts.join(' · ')||'Step'
+    };
+  });
 }
 
 function findRespawnLocation(size,region,mobs){for(let x=16;x<23;x++)for(let y=11;y<24;y++)if(!collidesWithMobs(x,y,size,mobs,null)&&!collidesWithEntities(x,y,size,region.entities))return{x,y};return{x:11,y:9}}
@@ -2406,8 +2477,8 @@ function wsFindNibFreezeStarts(parsed,region,options){
 // =====================================================
 // WAVE START MULTI-STEP BOWFA SOLVE LOOKAHEAD
 // =====================================================
-const BOWFA_TTK={bat:8,blob:14,meleer:18,ranger:24,mager:44};
-const WS_MELEER_DIG_TICKS=42;
+const BOWFA_TTK={bat:8,blob:12,meleer:21,ranger:28,mager:57};
+const WS_MELEER_DIG_TICKS=50;
 
 function wsNearestPillarKey(x,y,pillars){
   if(!pillars||!pillars.length)return 'none';
@@ -6202,6 +6273,11 @@ function setAppMode(mode,options){
   if(badge)badge.style.display=isWS?'':'none';
   let practiceBtn=document.getElementById('practiceToggleBtn');
   if(practiceBtn)practiceBtn.style.display=isWS?'none':'';
+  let exportTmBtn=document.getElementById('exportTilemarkerBtn');
+  if(exportTmBtn){
+    exportTmBtn.textContent=isWS?'EXPORT PLAN MARKERS':'EXPORT TILEMARKER';
+    exportTmBtn.title=isWS?'Copy RuneLite tilemarkers for Cast, Start, Align, and all Solve Plan steps':'Copy RuneLite tilemarker for the selected Start tile';
+  }
 
   // Restore appropriate right panel for the selected mode
   if(isWS){
@@ -6942,23 +7018,24 @@ function setPracticeButtonText(){
   let btn=document.getElementById('practiceToggleBtn');if(btn)btn.textContent=practiceState.open?'CLOSE PRACTICE':'PRACTICE';
 }
 function exportTilemarker(){
-  let pos=playerPlacement;
-  if(!pos){document.getElementById('exportStatus').textContent='No tile selected';return}
-  // Map game coords to RuneLite tilemarker format
-  // regionX = gameX + 16, regionY = 47 - gameY
-  let regionX=pos.x+16, regionY=47-pos.y;
-  let marker=[{regionId:9043,regionX,regionY,z:0,color:"#FF51B4BA",label:"Start"}];
-  let json=JSON.stringify(marker);
+  let markers=null;
+  if(appMode==='wavestart'){
+    let active=getActiveWaveStartResult();
+    if(active)markers=buildWaveStartTilemarkers(active);
+  }
+  if(!markers||!markers.length){
+    let pos=playerPlacement;
+    if(!pos){setExportStatus('No tile selected');return}
+    // Map game coords to RuneLite tilemarker format: regionX = gameX + 16, regionY = 47 - gameY
+    markers=[{regionId:9043,regionX:pos.x+16,regionY:47-pos.y,z:0,color:"#FF51B4BA",label:"Start"}];
+  }
+  let json=JSON.stringify(markers);
+  let msg=markers.length>1?`Copied ${markers.length} plan tilemarkers!`:'Copied to clipboard!';
   navigator.clipboard.writeText(json).then(()=>{
-    document.getElementById('exportStatus').textContent='Copied to clipboard!';
-    document.getElementById('exportStatus').style.color='var(--accent)';
-    setTimeout(()=>{document.getElementById('exportStatus').textContent='';document.getElementById('exportStatus').style.color=''},2000);
+    setExportStatus(msg,true,2200);
   }).catch(()=>{
-    // Fallback
     let ta=document.createElement('textarea');ta.value=json;document.body.appendChild(ta);ta.select();document.execCommand('copy');document.body.removeChild(ta);
-    document.getElementById('exportStatus').textContent='Copied to clipboard!';
-    document.getElementById('exportStatus').style.color='var(--accent)';
-    setTimeout(()=>{document.getElementById('exportStatus').textContent='';document.getElementById('exportStatus').style.color=''},2000);
+    setExportStatus(msg,true,2200);
   });
 }
 
