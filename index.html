@@ -1451,7 +1451,7 @@ const WAVE_START_WEIGHTS={
   conflictPair3t4tBonus:6,
   thirdStylePenalty:28,
   extraConflictMobPenalty:14,
-  secondaryMelee:{mager:15,blob:10,ranger:8},
+  secondaryMelee:{mager:55,blob:18,ranger:12},
   noHittableTarget:26,
   noHittableSeeingTarget:15,
   outOfBowfaRangeExtra:6
@@ -1759,8 +1759,15 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
     if(canUseSecondaryMelee(m,playerPos)&&W.secondaryMelee[m.type]){
       let pen=W.secondaryMelee[m.type];
       score+=pen;
-      breakdown.push({label:`${WAVE_START_MOB_NAMES[m.type]} in melee distance (melee risk)`,delta:pen});
-      warnings.push(`${WAVE_START_MOB_NAMES[m.type]} can melee you from 1 tile away`);
+      let maxH=m.type==='mager'?52:m.type==='blob'?29:19;
+      breakdown.push({label:`${WAVE_START_MOB_NAMES[m.type]} melee range (unprayable max ${maxH})`,delta:pen});
+      warnings.push(`${WAVE_START_MOB_NAMES[m.type]} can melee you for up to ${maxH} through prayer!`);
+      if(m.type==='mager'){
+        tier='bad';
+        if(fixedStyles.size===1&&blobs.length===0)verdict='MAGE MELEE!';
+      }else if(tier==='good'){
+        tier='warn';
+      }
     }
     if(playerHasLOS(region,playerPos.x,playerPos.y,m,WAVE_START_BOWFA_RANGE))hittableSeeing.push(m);
     else unhittableSeeing.push(m);

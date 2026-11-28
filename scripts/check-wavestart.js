@@ -192,6 +192,17 @@ assert(!!waitStep && waitStep.killTarget.type === 'meleer' && waitStep.seeingCou
 assert(waitDigWave.best.plan.peakStepScore <= 15,
   'waiting for dig lowers peak danger to ' + waitDigWave.best.plan.peakStepScore + ' (vs 23)');
 
+// 12. Mager secondary melee (max 52 through prayer) heavily penalized
+const sMagerMeleeAdj = scoreWaveStartResult(
+  [mob('mager','magic',4,19,5,1)], // SW=(19,5) -> x=19..22, y=2..5 -> dist 1 from (18,5)
+  [],
+  {x:18,y:5}, fullRegion
+);
+assert(sMagerMeleeAdj.score >= 55 && sMagerMeleeAdj.tier === 'bad' && sMagerMeleeAdj.verdict === 'MAGE MELEE!',
+  'Mager melee range heavily penalized (score=' + sMagerMeleeAdj.score + ', verdict=' + sMagerMeleeAdj.verdict + ')');
+assert(sBlobPlusRanger.score < sMagerMeleeAdj.score,
+  'Blob+Ranger (' + sBlobPlusRanger.score + ') beats eating unprayable max-52 Mager melees (' + sMagerMeleeAdj.score + ')');
+
 globalThis.__tests = tests;
 `;
 
