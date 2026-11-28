@@ -250,9 +250,13 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
         <div style="display:flex;gap:4px">
           <input type="text" id="spawnCode" placeholder="e.g. YooMXoRoB" maxlength="24" value="" style="flex:1">
           <button class="btn btn-secondary" onclick="pasteSpawnCode()" style="padding:6px 8px;font-size:9px;letter-spacing:0;flex-shrink:0" title="Paste from clipboard">PASTE</button>
-          <button class="btn btn-secondary" onclick="randomSpawnCode()" style="padding:6px 8px;font-size:13px;letter-spacing:0;flex-shrink:0" title="Generate random spawn code">&#127922;</button>
+          <button class="btn btn-secondary" onclick="randomSpawnCode()" style="padding:6px 8px;font-size:13px;letter-spacing:0;flex-shrink:0" title="Generate random spawn for selected wave">&#127922;</button>
         </div>
         <div class="spawn-code-error" id="spawnCodeError">Input wave code or click dice button</div>
+      </div>
+      <div class="control-group">
+        <label for="randomWaveSelect">Random Wave</label>
+        <select id="randomWaveSelect" onchange="onRandomWaveSelectChange()" style="background:var(--bg);border:1px solid var(--panel-border);color:var(--text);padding:6px 8px;border-radius:6px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;width:100%;cursor:pointer"></select>
       </div>
       <div class="control-group">
         <label>Pillars</label>
@@ -1428,6 +1432,34 @@ const WAVE_START_MOB_NAMES={
   mager:'Mager',ranger:'Ranger',meleer:'Meleer',blob:'Blob',bat:'Bat',
   nibbler:'Nibbler',blobletMage:'Bloblet-M',blobletRange:'Bloblet-R',blobletMelee:'Bloblet-X'
 };
+
+// Exact OSRS Inferno monster compositions for waves 1–66 (excluding nibblers).
+// Waves 3, 8, 17, 34 are nibbler-only transition waves.
+const INFERNO_WAVES={
+  1:['Y'], 2:['Y','Y'],
+  4:['B'], 5:['B','Y'], 6:['B','Y','Y'], 7:['B','B'],
+  9:['X'], 10:['X','Y'], 11:['X','Y','Y'], 12:['X','B'], 13:['X','B','Y'], 14:['X','B','Y','Y'], 15:['X','B','B'], 16:['X','X'],
+  18:['R'], 19:['R','Y'], 20:['R','Y','Y'], 21:['R','B'], 22:['R','B','Y'], 23:['R','B','Y','Y'], 24:['R','B','B'],
+  25:['R','X'], 26:['R','X','Y'], 27:['R','X','Y','Y'], 28:['R','X','B'], 29:['R','X','B','Y'], 30:['R','X','B','Y','Y'], 31:['R','X','B','B'], 32:['R','X','X'], 33:['R','R'],
+  35:['M'], 36:['M','Y'], 37:['M','Y','Y'], 38:['M','B'], 39:['M','B','Y'], 40:['M','B','Y','Y'], 41:['M','B','B'],
+  42:['M','X'], 43:['M','X','Y'], 44:['M','X','Y','Y'], 45:['M','X','B'], 46:['M','X','B','Y'], 47:['M','X','B','Y','Y'], 48:['M','X','B','B'], 49:['M','X','X'],
+  50:['M','R'], 51:['M','R','Y'], 52:['M','R','Y','Y'], 53:['M','R','B'], 54:['M','R','B','Y'], 55:['M','R','B','Y','Y'], 56:['M','R','B','B'],
+  57:['M','R','X'], 58:['M','R','X','Y'], 59:['M','R','X','Y','Y'], 60:['M','R','X','B'], 61:['M','R','X','B','Y'], 62:['M','R','X','B','Y','Y'], 63:['M','R','X','B','B'],
+  64:['M','R','X','X'], 65:['M','R','R'], 66:['M','M']
+};
+
+function generateWaveSpawnCode(monsters,rng=Math.random){
+  let list=Array.isArray(monsters)?monsters.slice():(INFERNO_WAVES[Number(monsters)]||[]).slice();
+  if(!list.length)return '';
+  let slots=Array.from({length:9},(_,i)=>i);
+  for(let i=slots.length-1;i>0;i--){let j=Math.floor(rng()*(i+1));[slots[i],slots[j]]=[slots[j],slots[i]]}
+  let codeSlots=Array(9).fill('O');
+  for(let i=0;i<list.length;i++)codeSlots[slots[i]]=list[i];
+  let order=Array.from({length:list.length},(_,i)=>i+1);
+  for(let i=order.length-1;i>0;i--){let j=Math.floor(rng()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
+  let monsterIndex=0;
+  return codeSlots.map(ch=>ch==='O'?'O':ch+order[monsterIndex++]).join('');
+}
 
 function wsMinPillarDist(x,y,pillars){
   if(!pillars||!pillars.length)return 99;
@@ -3396,20 +3428,54 @@ function randomPillarHpPercent(){
   if(roll<0.75)return 0;
   return Math.floor(Math.random()*101);
 }
+function populateRandomWaveSelect(){
+  let sel=document.getElementById('randomWaveSelect');
+  if(!sel||sel.options.length)return;
+  let anyOpt=document.createElement('option');
+  anyOpt.value='any';
+  anyOpt.textContent='Random (Late Wave)';
+  sel.appendChild(anyOpt);
+  let groups=[
+    {label:'Late Waves (50–66)',waves:[66,65,64,63,62,61,60,59,58,57,56,55,54,53,52,51,50]},
+    {label:'Mager Waves (35–49)',waves:[49,48,47,46,45,44,43,42,41,40,39,38,37,36,35]},
+    {label:'Ranger Waves (18–33)',waves:[33,32,31,30,29,28,27,26,25,24,23,22,21,20,19,18]},
+    {label:'Early Waves (1–16)',waves:[16,15,14,13,12,11,10,9,7,6,5,4,2,1]}
+  ];
+  for(let g of groups){
+    let og=document.createElement('optgroup');
+    og.label=g.label;
+    for(let w of g.waves){
+      let mobs=INFERNO_WAVES[w];
+      if(!mobs)continue;
+      let opt=document.createElement('option');
+      opt.value=String(w);
+      opt.textContent=`Wave ${w} — ${mobs.join(' ')}`;
+      og.appendChild(opt);
+    }
+    sel.appendChild(og);
+  }
+}
+function onRandomWaveSelectChange(){
+  let sel=document.getElementById('randomWaveSelect');
+  if(sel&&sel.value!=='any')randomSpawnCode();
+}
 function randomSpawnCode(){
-  let monsters=['M','R'];
-  if(Math.random()<0.5)monsters.push('X');
-  let addOns=[['B','B'],['B','Y'],['B','Y','Y'],['B']];
-  monsters.push(...addOns[Math.floor(Math.random()*addOns.length)]);
-  let slots=Array.from({length:9},(_,i)=>i);
-  for(let i=slots.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[slots[i],slots[j]]=[slots[j],slots[i]]}
-  let codeSlots=Array(9).fill('O');
-  for(let i=0;i<monsters.length;i++)codeSlots[slots[i]]=monsters[i];
-  let order=Array.from({length:monsters.length},(_,i)=>i+1);
-  for(let i=order.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[order[i],order[j]]=[order[j],order[i]]}
-  let monsterIndex=0;
-  let code=codeSlots.map(ch=>ch==='O'?'O':ch+order[monsterIndex++]).join('');
-  code+=encodePillarHpSuffix({N:randomPillarHpPercent(),S:randomPillarHpPercent(),W:randomPillarHpPercent()});
+  let sel=document.getElementById('randomWaveSelect');
+  let waveChoice=sel?sel.value:'any';
+  let monsters,includeRandomPillarHp=false;
+  if(waveChoice&&waveChoice!=='any'&&INFERNO_WAVES[Number(waveChoice)]){
+    monsters=INFERNO_WAVES[Number(waveChoice)].slice();
+  }else{
+    monsters=['M','R'];
+    if(Math.random()<0.5)monsters.push('X');
+    let addOns=[['B','B'],['B','Y'],['B','Y','Y'],['B']];
+    monsters.push(...addOns[Math.floor(Math.random()*addOns.length)]);
+    includeRandomPillarHp=(appMode==='autozuk');
+  }
+  let code=generateWaveSpawnCode(monsters);
+  if(includeRandomPillarHp){
+    code+=encodePillarHpSuffix({N:randomPillarHpPercent(),S:randomPillarHpPercent(),W:randomPillarHpPercent()});
+  }
   let input=document.getElementById('spawnCode');
   input.value=code;
   input.dispatchEvent(new Event('input'));
@@ -4553,7 +4619,7 @@ window.__autozukDevTest = function(){
 
 // ===== INIT =====
 window.addEventListener('beforeunload', ()=>{ if(window._autozukPool) window._autozukPool.terminate(); });
-initializeModeTabs();initializeEquipmentSelector();resizeCanvas();updatePreview();render();
+populateRandomWaveSelect();initializeModeTabs();initializeEquipmentSelector();resizeCanvas();updatePreview();render();
 </script>
 </body>
 </html>

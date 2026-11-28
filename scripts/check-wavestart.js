@@ -134,6 +134,25 @@ const w63 = solveWaveStart('MRXBYOOOO', {S:true,W:true,N:true});
 assert(w63.best && w63.best.snapshotMobs.length === 5, 'Wave 63 snapshot captures all 5 mobs');
 tests.push('INFO: Wave 63 best=(' + w63.best.x + ',' + w63.best.y + ') seeing=' + w63.best.seeingCount + ' score=' + w63.best.score + ' verdict=' + w63.best.verdict);
 
+// 7. Specific wave random spawn generator (waves 1–66)
+const waveKeys = Object.keys(INFERNO_WAVES).map(Number);
+assert(waveKeys.length === 62, 'all 62 non-nibbler Inferno waves (1-66 minus 3,8,17,34) defined');
+assert(!INFERNO_WAVES[3] && !INFERNO_WAVES[8] && !INFERNO_WAVES[17] && !INFERNO_WAVES[34], 'nibbler-only transition waves omitted');
+const rng = mulberry32(6363);
+for (const [w, expectedTypes] of [
+  [63, ['blob','blob','mager','meleer','ranger']],
+  [62, ['bat','bat','blob','mager','meleer','ranger']],
+  [60, ['blob','mager','meleer','ranger']],
+  [56, ['blob','blob','mager','ranger']],
+  [66, ['mager','mager']],
+]) {
+  const code = generateWaveSpawnCode(w, rng);
+  const parsed = parseSpawnCode(code);
+  assert(!parsed.error && parsed.hasIndexInfo && !parsed.hasPillarHp, 'wave ' + w + ' code parses cleanly (' + code + ')');
+  const got = parsed.spawns.filter(s => s.type !== 'nothing').map(s => s.type).sort();
+  assert(JSON.stringify(got) === JSON.stringify(expectedTypes), 'wave ' + w + ' has exact monsters: ' + got.join(','));
+}
+
 globalThis.__tests = tests;
 `;
 
