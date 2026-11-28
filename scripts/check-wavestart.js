@@ -168,10 +168,20 @@ for (const w of [63, 62, 60, 56]) {
 
 // 9. Meleer dig tracking during a long Mager kill
 const digWave = solveWaveStart('OOOOXOOOM', {S:true,W:true,N:true}, {withLookahead:true});
-const magerStart = Object.values(digWave.results).find(r => r.seeingCount === 1 && r.seeing[0].type === 'mager' && r.hittableSeeingCount === 1);
-if (magerStart) {
-  const plan = wsPlanSolve(magerStart, createRegion({S:true,W:true,N:true}));
-  assert(plan.steps[0].dugDuringKill === true, 'trapped Meleer digs during 44t Mager kill');
+const magerStartUnreachableMeleer = Object.values(digWave.results).find(
+  r => r.seeingCount === 1 && r.seeing[0].type === 'mager' && r.hittableSeeingCount === 1 && r.hittableTrappedCount === 0
+);
+if (magerStartUnreachableMeleer) {
+  const plan = wsPlanSolve(magerStartUnreachableMeleer, createRegion({S:true,W:true,N:true}));
+  assert(plan.steps[0].dugDuringKill === true, 'unreachable trapped Meleer digs during 44t Mager kill');
+}
+const magerStartHittableMeleer = Object.values(digWave.results).find(
+  r => r.seeingCount === 1 && r.seeing[0].type === 'mager' && r.hittableSeeingCount === 1 && r.hittableTrappedCount > 0
+);
+if (magerStartHittableMeleer) {
+  const plan = wsPlanSolve(magerStartHittableMeleer, createRegion({S:true,W:true,N:true}));
+  assert(plan.steps[0].killTarget.type === 'meleer' && plan.steps[0].killTarget.trappedTarget === true && !plan.steps[0].dugDuringKill,
+    'hittable trapped Meleer is sniped before 44t Mager to prevent dig');
 }
 
 // 10. No suicidal cross-pillar sprints through multi-style fire (regression: Y6OM3OX2Y1R5B4O)
@@ -237,6 +247,17 @@ const sPlan = wsPlanSolve(sStackStart, fullRegion);
 const sStep2 = sPlan.steps[1];
 assert(sStep2 && sStep2.flickGuide && (sStep2.flickGuide.type === 'offtick-1t' || sStep2.flickGuide.type === 'offtick-2t'),
   'South pillar R+M stack finds clean off-tick (' + (sStep2 && sStep2.flickGuide && sStep2.flickGuide.label) + ', setup=' + JSON.stringify(sStep2 && sStep2.setupPos) + ' -> ' + (sStep2 && sStep2.x + ',' + sStep2.y) + ')');
+
+// 14. Sniping trapped Meleer while safely camping 1 prayer instead of freeing body-blocked Mager (regression: X1B2OM3Y5OR6OY4 @ 10,23)
+const trapSnipeWave = solveWaveStart('X1B2OM3Y5OR6OY4', {S:true,W:true,N:true}, {withLookahead:true});
+const tile1023 = trapSnipeWave.ranked.find(r => r.x === 10 && r.y === 23);
+assert(tile1023 && tile1023.plan && tile1023.plan.solved, 'X1B2OM3Y5OR6OY4 @(10,23) produces full solve');
+const meleerStep = tile1023.plan.steps.find(s => s.killTarget && s.killTarget.type === 'meleer');
+const magerStep = tile1023.plan.steps.find(s => s.killTarget && s.killTarget.type === 'mager');
+assert(meleerStep && meleerStep.killTarget.trappedTarget === true && magerStep && meleerStep.stepNum < magerStep.stepNum,
+  'X1B2OM3Y5OR6OY4 @(10,23) snipes trapped Meleer (step ' + (meleerStep && meleerStep.stepNum) + ') before freeing Mager (step ' + (magerStep && magerStep.stepNum) + ')');
+assert(!tile1023.plan.hasDigEvent && tile1023.plan.peakStepScore <= 22,
+  'X1B2OM3Y5OR6OY4 @(10,23) avoids Meleer dig with peak danger ' + tile1023.plan.peakStepScore);
 
 globalThis.__tests = tests;
 `;

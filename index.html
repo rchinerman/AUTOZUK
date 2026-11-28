@@ -2364,21 +2364,38 @@ function wsSimulateMoveAndSettle(mobsInput,fromPos,toPos,region,walkOnly){
 }
 
 function wsPickKillTarget(stepEval){
+  let cands=wsGetKillCandidates(stepEval);
+  return cands.length?cands[0]:null;
+}
+
+function wsGetKillCandidates(stepEval){
   const killPriority={bat:1,meleer:2,blob:3,ranger:4,mager:5};
-  let hittableSeeing=stepEval.seeing.filter(m=>m.inBowfaRange);
-  if(hittableSeeing.length>0){
-    hittableSeeing.sort((a,b)=>(killPriority[a.type]||9)-(killPriority[b.type]||9));
-    return hittableSeeing[0];
+  const freePriority={meleer:1,mager:2,ranger:3,bat:4,blob:5};
+  let out=[],seenId=new Set();
+  function pushTarget(m){
+    if(!m||seenId.has(m.id))return;
+    seenId.add(m.id);
+    out.push(m);
   }
+  let hittableSeeing=stepEval.seeing.filter(m=>m.inBowfaRange)
+    .sort((a,b)=>(killPriority[a.type]||9)-(killPriority[b.type]||9));
+  let isSafeCamp=(stepEval.recommendedPrayer==='none'||stepEval.recommendedPrayer==='mage'||stepEval.recommendedPrayer==='range'||stepEval.recommendedPrayer==='melee');
+  let hittableTrapped=stepEval.trapped.filter(m=>m.inBowfaRange)
+    .sort((a,b)=>(freePriority[a.type]||9)-(freePriority[b.type]||9));
+
+  // If 0 seeing mobs, prioritize trapped mobs in Bowfa range
   if(stepEval.seeing.length===0){
-    let hittableTrapped=stepEval.trapped.filter(m=>m.inBowfaRange);
-    if(hittableTrapped.length>0){
-      const freePriority={meleer:1,bat:2,blob:3,ranger:4,mager:5};
-      hittableTrapped.sort((a,b)=>(freePriority[a.type]||9)-(freePriority[b.type]||9));
-      return hittableTrapped[0];
-    }
+    for(let m of hittableTrapped.slice(0,2))pushTarget(m);
+    return out;
   }
-  return null;
+  // Primary seeing target + alternative seeing target (e.g. choosing which of 2 Bats isn't body-blocking a Mager!)
+  for(let m of hittableSeeing.slice(0,2))pushTarget(m);
+  // If safely camping 1 overhead prayer (e.g. praying Range vs Bats), also consider sniping a
+  // trapped mob in Bowfa range (like a trapped Meleer) BEFORE unblocking mobs behind the seeing mob!
+  if(isSafeCamp&&hittableTrapped.length>0){
+    pushTarget(hittableTrapped[0]);
+  }
+  return out;
 }
 
 function wsGetFollowUpTiles(fromPos,aliveMobs,region){
@@ -2470,7 +2487,7 @@ function wsPlanSolve(startResult,region){
   };
   let beam=[initialBranch];
   let finished=[];
-  const BEAM_WIDTH=2;
+  const BEAM_WIDTH=3;
   const MAX_STEPS=9;
 
   for(let iter=0;iter<MAX_STEPS&&beam.length>0;iter++){
@@ -2478,12 +2495,13 @@ function wsPlanSolve(startResult,region){
     for(let br of beam){
       if(br.done){finished.push(br);continue}
       let cur=br.evalState;
-      let target=wsPickKillTarget(cur);
+      let killCandidates=wsGetKillCandidates(cur);
+      let target=killCandidates.length?killCandidates[0]:null;
       let isFirst=(br.steps.length===0);
 
-      // Option A: Kill reachable target from current tile
-      if(target){
-        let adv=wsAdvanceAfterKill(cur,target,region);
+      // Option A: Kill reachable target(s) from current tile (including sniping trapped mobs while safely camping 1 prayer)
+      for(let candTarget of killCandidates){
+        let adv=wsAdvanceAfterKill(cur,candTarget,region);
         let stepObj={
           stepNum:br.steps.length+1,
           action:isFirst?'start-kill':(cur.moveTicks>0?'move-kill':'stay-kill'),
@@ -2495,7 +2513,7 @@ function wsPlanSolve(startResult,region){
           runRisk:cur.runRisk,
           runExposureStyles:cur.runExposureStyles,
           flickGuide:wsBuildFlickGuide(cur.seeing,{x:cur.movePath.length?cur.movePath[0].x:cur.x,y:cur.movePath.length?cur.movePath[0].y:cur.y},{x:cur.x,y:cur.y},!!cur.walkOnly,cur.setupPos||null),
-          killTarget:{id:target.id,type:target.type,letter:target.letter,color:target.color,x:target.x,y:target.y,freeSafespot:cur.seeingCount===0},
+          killTarget:{id:candTarget.id,type:candTarget.type,letter:candTarget.letter,color:candTarget.color,x:candTarget.x,y:candTarget.y,freeSafespot:cur.seeingCount===0,trappedTarget:!candTarget.hasLOS},
           killTicks:adv.killTicks,
           dugDuringKill:adv.dugMeleers.length>0,
           score:cur.score,
@@ -2717,7 +2735,7 @@ function wsPlanSolve(startResult,region){
             moveTicks:mv.moveTicks,movePath:mv.movePath,
             runRisk:mv.runRisk,runExposureStyles:mv.runExposureStyles,
             flickGuide,
-            killTarget:{id:kt.id,type:kt.type,letter:kt.letter,color:kt.color,x:kt.x,y:kt.y,freeSafespot:mv.seeingCount===0},
+            killTarget:{id:kt.id,type:kt.type,letter:kt.letter,color:kt.color,x:kt.x,y:kt.y,freeSafespot:mv.seeingCount===0,trappedTarget:!kt.hasLOS},
             killTicks:adv.killTicks,
             dugDuringKill:adv.dugMeleers.length>0,
             score:mv.score,stepDanger:mv.stepDanger,
@@ -2749,7 +2767,16 @@ function wsPlanSolve(startResult,region){
       }
     }
     nextBeam.sort(wsCompareBranches);
-    beam=nextBeam.slice(0,BEAM_WIDTH);
+    let dedupBeam=[],seenState=new Set();
+    for(let nb of nextBeam){
+      let ev=nb.evalState;
+      let stateKey=ev?`${ev.x},${ev.y}|${ev.snapshotMobs.map(m=>m.id).sort((a,b)=>a-b).join(',')}`:'done';
+      if(seenState.has(stateKey))continue;
+      seenState.add(stateKey);
+      dedupBeam.push(nb);
+      if(dedupBeam.length>=BEAM_WIDTH)break;
+    }
+    beam=dedupBeam;
   }
 
   let bestBranch=finished.length?finished.sort(wsCompareBranches)[0]:(beam[0]||initialBranch);
@@ -5403,7 +5430,8 @@ function showWaveStartDetail(x,y){
       let actionLabel;
       if(s.killTarget){
         let tc=isDarkColor(s.killTarget.color)?'#fff':'#000';
-        actionLabel=`<span class="mob-col-badge" style="background:${s.killTarget.color};color:${tc};width:16px;height:14px;font-size:8px">${s.killTarget.letter}</span> Kill ${WAVE_START_MOB_NAMES[s.killTarget.type]}${s.killTarget.freeSafespot?' (free)':''}`;
+        let tag=s.killTarget.freeSafespot?' (free)':(s.killTarget.trappedTarget?' (trapped)':'');
+        actionLabel=`<span class="mob-col-badge" style="background:${s.killTarget.color};color:${tc};width:16px;height:14px;font-size:8px">${s.killTarget.letter}</span> Kill ${WAVE_START_MOB_NAMES[s.killTarget.type]}${tag}`;
       }else{
         actionLabel=s.seeingCount===0?'Hold safespot':'Reposition (out of range)';
       }
