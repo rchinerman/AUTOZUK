@@ -2307,6 +2307,82 @@ function wsPlanSolve(startResult,region){
         else nextBeam.push(branchOut);
       }
 
+      // Option C: When completely safespotted (0 seeing) and a trapped Meleer exists,
+      // wait behind the pillar for the Meleer to dig onto you 1v1 before peeking out!
+      if(cur.seeingCount===0&&cur.trapped.some(m=>m.type==='meleer')){
+        let baseSteps=br.steps;
+        if(isFirst){
+          baseSteps=[{
+            stepNum:1,
+            action:'start-hold',
+            x:cur.x,y:cur.y,fromX:cur.x,fromY:cur.y,
+            moveTicks:0,movePath:[],runRisk:0,runExposureStyles:[],
+            killTarget:null,killTicks:0,dugDuringKill:false,waitTicks:0,
+            score:cur.score,stepDanger:cur.stepDanger,
+            tier:cur.tier,verdict:cur.verdict,recommendedPrayer:cur.recommendedPrayer,
+            seeingCount:cur.seeingCount,trappedCount:cur.trappedCount,
+            seeing:cur.seeing,trapped:cur.trapped,
+            snapshotMobs:cur.snapshotMobs,settledTick:cur.settledTick,
+            breakdown:cur.breakdown,warnings:cur.warnings
+          }];
+        }
+        let tempMobs=wsCloneMobsForPhase(cur.snapshotMobs);
+        let player={x:cur.x,y:cur.y,size:1};
+        let minWait=Infinity;
+        for(let m of tempMobs){
+          if(m.type==='meleer'&&!mobHasLOS(region,m,player)){
+            let rem=Math.max(1,WS_MELEER_DIG_TICKS-(m.digProgress||0));
+            if(rem<minWait)minWait=rem;
+          }
+        }
+        if(Number.isFinite(minWait)){
+          for(let m of tempMobs){
+            if(m.type==='meleer'&&!mobHasLOS(region,m,player)){
+              m.digProgress=(m.digProgress||0)+minWait;
+              if(m.digProgress>=WS_MELEER_DIG_TICKS)wsPlaceDugMeleer(m,player,region,tempMobs);
+            }
+          }
+          let dugEval=wsSimulateMoveAndSettle(tempMobs,player,player,region);
+          let kt=wsPickKillTarget(dugEval);
+          if(kt){
+            let adv=wsAdvanceAfterKill(dugEval,kt,region);
+            let stepObj={
+              stepNum:baseSteps.length+1,
+              action:'wait-dig-kill',
+              x:dugEval.x,y:dugEval.y,fromX:cur.x,fromY:cur.y,
+              moveTicks:0,movePath:[],runRisk:0,runExposureStyles:[],
+              waitTicks:minWait,
+              killTarget:{id:kt.id,type:kt.type,letter:kt.letter,color:kt.color,x:kt.x,y:kt.y,freeSafespot:dugEval.seeingCount===0},
+              killTicks:adv.killTicks,
+              dugDuringKill:adv.dugMeleers.length>0,
+              score:dugEval.score,stepDanger:dugEval.stepDanger,
+              tier:dugEval.tier,verdict:dugEval.verdict,recommendedPrayer:dugEval.recommendedPrayer,
+              seeingCount:dugEval.seeingCount,trappedCount:dugEval.trappedCount,
+              seeing:dugEval.seeing,trapped:dugEval.trapped,
+              snapshotMobs:dugEval.snapshotMobs,settledTick:dugEval.settledTick,
+              breakdown:dugEval.breakdown,warnings:dugEval.warnings
+            };
+            let newSteps=[...baseSteps,stepObj];
+            let newPeak=Math.max(br.peakStepScore,dugEval.stepDanger);
+            let newFollowup=br.followupSum+dugEval.stepDanger;
+            let newTicks=br.totalTicks+minWait+adv.killTicks;
+            let newDig=br.hasDigEvent||adv.dugMeleers.length>0;
+            let branchOut={
+              evalState:adv.nextEval,
+              steps:newSteps,
+              peakStepScore:newPeak,
+              followupSum:newFollowup,
+              totalTicks:newTicks,
+              totalMoves:br.totalMoves,
+              hasDigEvent:newDig,
+              done:adv.done
+            };
+            if(adv.done)finished.push(branchOut);
+            else nextBeam.push(branchOut);
+          }
+        }
+      }
+
       // Option B: Need to move (either no hittable target here, OR current tile is dangerous > 28 after re-settle)
       if(!target||(!isFirst&&cur.score>28)){
         let baseSteps=br.steps;
@@ -4963,7 +5039,16 @@ function showWaveStartDetail(x,y){
       }else{
         actionLabel=s.seeingCount===0?'Hold safespot':'Reposition (out of range)';
       }
-      let moveSub=s.stepNum===1?`Start (${s.x},${s.y})`:(s.moveTicks>0?`Run → (${s.x},${s.y}) · ${s.moveTicks}t${s.runRisk>0?` (+${s.runRisk} run)`:''}`:`Stay (${s.x},${s.y})`);
+      let moveSub;
+      if(s.action==='wait-dig-kill'){
+        moveSub=`Wait ~${s.waitTicks}t at (${s.x},${s.y}) for dig`;
+      }else if(s.stepNum===1){
+        moveSub=`Start (${s.x},${s.y})`;
+      }else if(s.moveTicks>0){
+        moveSub=`Run → (${s.x},${s.y}) · ${s.moveTicks}t${s.runRisk>0?` (+${s.runRisk} run)`:''}`;
+      }else{
+        moveSub=`Stay (${s.x},${s.y})`;
+      }
       let ttkSub=s.killTicks>0?` · ~${s.killTicks}t`:'';
       let scColor=s.stepDanger<=15?'#66e066':s.stepDanger<=35?'#f0dd44':'#ff6666';
       let digTag=s.dugDuringKill?' <span class="ws-dig-tag">DIG</span>':'';

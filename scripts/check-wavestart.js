@@ -183,6 +183,15 @@ const dugStep = spicyWave.best.plan.steps.find(s => s.killTarget && s.killTarget
 assert(dugStep && dugStep.seeingCount === 1 && dugStep.moveTicks === 0,
   'dug Meleer steps off player so you can stay put and kill it 1v1 (seeing=' + (dugStep&&dugStep.seeingCount) + ', move=' + (dugStep&&dugStep.moveTicks) + 't)');
 
+// 11. Waiting behind pillar for Meleer dig when safespotted (regression: Y5OOM3OY6B2R1X4)
+const waitDigWave = solveWaveStart('Y5OOM3OY6B2R1X4', {S:true,W:true,N:true}, {withLookahead:true});
+assert(waitDigWave.best && waitDigWave.best.plan && waitDigWave.best.plan.solved, 'Y5OOM3OY6B2R1X4 solves completely');
+const waitStep = waitDigWave.best.plan.steps.find(s => s.action === 'wait-dig-kill');
+assert(!!waitStep && waitStep.killTarget.type === 'meleer' && waitStep.seeingCount === 1,
+  'Y5OOM3OY6B2R1X4 waits for Meleer dig behind pillar instead of risking dig during Mager kill');
+assert(waitDigWave.best.plan.peakStepScore <= 15,
+  'waiting for dig lowers peak danger to ' + waitDigWave.best.plan.peakStepScore + ' (vs 23)');
+
 globalThis.__tests = tests;
 `;
 
