@@ -258,6 +258,31 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
 .ws-flick-slot span{font-size:8px;font-weight:700;color:var(--text-dim)}
 .ws-flick-slot.hit span{color:var(--accent)}
 .ws-flick-hint{font-size:9px;color:var(--text-dim);line-height:1.4}
+.ws-heading-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.ws-heading-row h3{margin-bottom:0}
+.ws-cog-btn{position:relative;width:28px;height:26px;padding:0;border:1px solid var(--panel-border);border-radius:6px;background:var(--bg);color:var(--accent);font-size:15px;line-height:1;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;transition:border-color .15s,background .15s}
+.ws-cog-btn:hover{border-color:var(--accent);background:#ff6b2b14}
+.ws-cog-btn.customized::after{content:"";position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:#00e5ff}
+dialog.ws-weights-dialog{margin:auto;padding:0;border:1px solid var(--panel-border);border-radius:8px;background:var(--panel);color:var(--text);width:min(760px,95vw);max-height:min(760px,92vh);box-shadow:0 20px 80px #000;overflow:hidden}
+dialog.ws-weights-dialog[open]{display:flex;flex-direction:column}
+dialog.ws-weights-dialog:modal{overscroll-behavior:contain}
+dialog.ws-weights-dialog::backdrop{background:#05050bdd;overflow:hidden;overscroll-behavior:contain}
+.ws-weights-header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--panel-border);flex-shrink:0}
+.ws-weights-header h1{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:800;color:var(--accent);letter-spacing:1.8px;margin:0}
+.ws-weights-presets{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px;border-bottom:1px solid var(--panel-border);background:#0d0d14;align-items:center;flex-shrink:0}
+.ws-weights-presets span{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim);text-transform:uppercase;letter-spacing:1.2px;margin-right:4px}
+.ws-weights-presets .btn{padding:5px 9px;font-size:9px;letter-spacing:.6px}
+.ws-weights-body{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:14px 16px;overflow-y:auto;flex:1}
+@media(max-width:680px){.ws-weights-body{grid-template-columns:1fr}}
+.ws-weights-group{background:var(--bg);border:1px solid var(--panel-border);border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.ws-weights-group h2{font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:1.3px;margin:0 0 2px}
+.ws-weights-group p{font-family:'JetBrains Mono',monospace;font-size:8.5px;color:var(--text-dim);margin:0 0 4px;line-height:1.4}
+.ws-weight-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text)}
+.ws-weight-row label{flex:1;cursor:pointer}
+.ws-weight-row input[type="number"]{width:64px;background:var(--panel);border:1px solid var(--panel-border);border-radius:5px;color:var(--text);padding:4px 6px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;text-align:right;outline:none}
+.ws-weight-row input[type="number"]:focus{border-color:var(--accent)}
+.ws-weights-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 16px;border-top:1px solid var(--panel-border);background:var(--panel);flex-shrink:0}
+.ws-weights-footer-actions{display:flex;gap:8px}
 </style>
 </head>
 <body>
@@ -345,7 +370,10 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
       <!-- MODE PANEL 2: WAVE START (BOWFA SAFESPOT) -->
       <div id="panel-wavestart" role="tabpanel" aria-labelledby="tab-wavestart" hidden="until-found">
         <div class="autozuk-section">
-          <h3>WAVE START FINDER</h3>
+          <div class="ws-heading-row">
+            <h3>WAVE START FINDER</h3>
+            <button type="button" class="ws-cog-btn" id="wsWeightsBtn" onclick="openWsWeightsDialog()" title="Customize Wave Start scoring weights" aria-label="Customize Wave Start scoring weights">&#9881;</button>
+          </div>
           <div class="ws-subtitle">Finds the safest stationary starting tile for Bowfa capes by simulating where mobs settle behind active pillars.</div>
           <label class="ws-option-row">
             <input type="checkbox" id="wsPillarOnly" checked>
@@ -443,6 +471,30 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
     <div class="mob-info" id="mobInfo" style="margin:3px 0 0 0;max-height:148px;overflow-y:auto">No mobs alive</div>
   </div>
 </div>
+
+<dialog id="wsWeightsDialog" class="ws-weights-dialog" closedby="any" aria-labelledby="wsWeightsTitle">
+  <div class="ws-weights-header">
+    <h1 id="wsWeightsTitle">WAVE START SCORING WEIGHTS</h1>
+    <form method="dialog"><button type="submit" value="cancel" class="btn btn-secondary" style="padding:6px 10px;font-size:10px" aria-label="Close weights dialog">CLOSE</button></form>
+  </div>
+  <div class="ws-weights-presets">
+    <span>Presets:</span>
+    <button type="button" class="btn btn-secondary" onclick="applyWsWeightsPreset('default')" autofocus>Default (Bowfa)</button>
+    <button type="button" class="btn btn-secondary" onclick="applyWsWeightsPreset('hate1t')">Avoid 1t Alt</button>
+    <button type="button" class="btn btn-secondary" onclick="applyWsWeightsPreset('noFlick')">Minimal Flicking</button>
+    <button type="button" class="btn btn-secondary" onclick="applyWsWeightsPreset('flicker')">Comfortable Flicker</button>
+  </div>
+  <form method="dialog" id="wsWeightsForm" style="display:flex;flex-direction:column;flex:1;min-height:0">
+    <div class="ws-weights-body" id="wsWeightsBody"></div>
+    <div class="ws-weights-footer">
+      <button type="button" class="btn btn-secondary" onclick="applyWsWeightsPreset('default')">RESET DEFAULTS</button>
+      <div class="ws-weights-footer-actions">
+        <button type="submit" value="cancel" class="btn btn-secondary">CANCEL</button>
+        <button type="submit" value="apply" class="btn btn-primary">APPLY &amp; RE-RUN</button>
+      </div>
+    </div>
+  </form>
+</dialog>
 
 <div class="gear-modal" id="gearModal" role="dialog" aria-modal="true" aria-labelledby="gearTitle">
   <div class="gear-card">
@@ -1445,23 +1497,24 @@ function playerBFS(sx,sy,tx,ty,region){
 // =====================================================
 const WAVE_START_BOWFA_RANGE=10;
 const WAVE_START_MAX_TICKS=45;
-const WAVE_START_WEIGHTS={
-  singleBase:{mager:5,bat:7,meleer:8,ranger:9,blob:15},
+const DEFAULT_WAVE_START_WEIGHTS={
+  singleBase:{mager:5,bat:7,meleer:8,ranger:9,blob:18},
   extraSameStyle:{mager:4,ranger:4,meleer:4,bat:3},
-  extraBlobOnly:12,
+  extraBlobOnly:16,
   trappedMagerRespawn:{ranger:4,meleer:3,bat:4,blob:3},
   trappedMeleerDigWithMager:18,
   trappedMeleerDigWithRanger:5,
-  blobPlusFixedBase:{bat:38,meleer:45,ranger:48,mager:52},
+  blobPlusFixedBase:{bat:48,meleer:56,ranger:60,mager:64},
   extraBlobPenalty:14,
   conflictPairOffTick:{
-    'bat+mager':32,
-    'bat+meleer':34,
-    'meleer+ranger':54,
-    'mager+meleer':58,
-    'mager+ranger':60
+    'bat+mager':26,
+    'bat+meleer':28,
+    'meleer+ranger':36,
+    'mager+meleer':38,
+    'mager+ranger':40
   },
-  conflictPairSameTickBonus:18,
+  offTick2tBonus:6,
+  conflictPairSameTickBonus:36,
   conflictPair3t4tBonus:6,
   thirdStylePenalty:28,
   extraConflictMobPenalty:14,
@@ -1470,6 +1523,28 @@ const WAVE_START_WEIGHTS={
   noHittableSeeingTarget:15,
   outOfBowfaRangeExtra:6
 };
+const WAVE_START_WEIGHTS=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
+
+function wsResetWeightsToDefaults(){
+  let def=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
+  for(let k in def)WAVE_START_WEIGHTS[k]=def[k];
+}
+function wsApplyWeightOverrides(overrides){
+  wsResetWeightsToDefaults();
+  if(!overrides||typeof overrides!=='object')return;
+  for(let k in DEFAULT_WAVE_START_WEIGHTS){
+    if(overrides[k]===undefined)continue;
+    if(typeof DEFAULT_WAVE_START_WEIGHTS[k]==='object'){
+      for(let sk in DEFAULT_WAVE_START_WEIGHTS[k]){
+        let v=Number(overrides[k]?.[sk]);
+        if(Number.isFinite(v)&&v>=0&&v<=200)WAVE_START_WEIGHTS[k][sk]=Math.round(v);
+      }
+    }else{
+      let v=Number(overrides[k]);
+      if(Number.isFinite(v)&&v>=0&&v<=200)WAVE_START_WEIGHTS[k]=Math.round(v);
+    }
+  }
+}
 const WAVE_START_MOB_NAMES={
   mager:'Mager',ranger:'Ranger',meleer:'Meleer',blob:'Blob',bat:'Bat',
   nibbler:'Nibbler',blobletMage:'Bloblet-M',blobletRange:'Bloblet-R',blobletMelee:'Bloblet-X'
@@ -1711,8 +1786,11 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
         score+=W.conflictPair3t4tBonus;
         breakdown.push({label:'3t Bat + 4t mob cycle clash',delta:W.conflictPair3t4tBonus});
       }else if(has2tOffTick){
-        score-=6;
-        breakdown.push({label:'2-tick off-tick separation (easy flick)',delta:-6});
+        let bonus=W.offTick2tBonus||0;
+        if(bonus>0){
+          score=Math.max(1,score-bonus);
+          breakdown.push({label:'2-tick off-tick separation (easy flick)',delta:-bonus});
+        }
       }
       if(nonBlobs.length>2){
         let extra=0;
@@ -2572,7 +2650,7 @@ function wsPlanSolve(startResult,region){
         });
         // Behind-pillar stack alignment: if safespotted and best direct step-out is still a tough stack (>=40),
         // check safely aligning on another tile behind the same pillar first (e.g. middle tile drag off-tick on N/S/W pillar!)
-        if(cur.seeingCount===0&&safeSetupTiles.length>0&&(!scoredMoves.length||scoredMoves[0].stepDanger>=40)){
+        if(cur.seeingCount===0&&safeSetupTiles.length>0&&(!scoredMoves.length||scoredMoves[0].stepDanger>=36)){
           safeSetupTiles.sort((a,b)=>chebyshev(cur.x,cur.y,a.x,a.y)-chebyshev(cur.x,cur.y,b.x,b.y));
           let triedSetups=safeSetupTiles.slice(0,12);
           for(let setupEv of triedSetups){
@@ -5717,9 +5795,187 @@ window.__autozukDevTest = function(){
   return hash;
 };
 
+// ===== WAVE START WEIGHTS CUSTOMIZATION DIALOG =====
+const WS_WEIGHTS_STORAGE_KEY='autozuk_ws_weights_v1';
+const WS_WEIGHT_GROUPS=[
+  {
+    title:'1-Tick Alternate (Blob Mix)',
+    desc:'Higher = solver tries harder to avoid Blob + fixed-style 1t alternating.',
+    fields:[
+      {path:['blobPlusFixedBase','mager'],label:'Blob + Mager'},
+      {path:['blobPlusFixedBase','ranger'],label:'Blob + Ranger'},
+      {path:['blobPlusFixedBase','meleer'],label:'Blob + Meleer'},
+      {path:['blobPlusFixedBase','bat'],label:'Blob + Bat'},
+      {path:['extraBlobPenalty'],label:'Extra Blob on top (+)'},
+      {path:['singleBase','blob'],label:'Solo Blob (1t/2t alt)'}
+    ]
+  },
+  {
+    title:'Normal Off-Tick Flicking',
+    desc:'Lower = solver is more comfortable with clean off-ticked flick stacks.',
+    fields:[
+      {path:['conflictPairOffTick','mager+ranger'],label:'Off-Tick Mager + Ranger'},
+      {path:['conflictPairOffTick','mager+meleer'],label:'Off-Tick Mager + Meleer'},
+      {path:['conflictPairOffTick','meleer+ranger'],label:'Off-Tick Ranger + Meleer'},
+      {path:['conflictPairOffTick','bat+mager'],label:'Off-Tick Bat + Mager'},
+      {path:['offTick2tBonus'],label:'2-Tick Off-Tick Bonus (-)'},
+      {path:['conflictPairSameTickBonus'],label:'Same-Tick Penalty (+)'}
+    ]
+  },
+  {
+    title:'Single Prayer (1 Style)',
+    desc:'Base score when all seeing mobs can be blocked with 1 overhead.',
+    fields:[
+      {path:['singleBase','mager'],label:'1 Mager (camp Mage)'},
+      {path:['singleBase','bat'],label:'1 Bat (camp Range)'},
+      {path:['singleBase','meleer'],label:'1 Meleer (camp Melee)'},
+      {path:['singleBase','ranger'],label:'1 Ranger (camp Range)'},
+      {path:['trappedMagerRespawn','ranger'],label:'Trapped Mager respawn risk'},
+      {path:['trappedMeleerDigWithMager'],label:'Meleer dig risk vs Mager'}
+    ]
+  },
+  {
+    title:'Danger & Bowfa Range',
+    desc:'Penalties for unprayable secondary melees and out-of-range starts.',
+    fields:[
+      {path:['secondaryMelee','mager'],label:'Mager Melee Range (max 52)'},
+      {path:['secondaryMelee','blob'],label:'Blob Melee Range (max 29)'},
+      {path:['secondaryMelee','ranger'],label:'Ranger Melee Range (max 19)'},
+      {path:['noHittableTarget'],label:'Cannot hit back w/ Bowfa'},
+      {path:['noHittableSeeingTarget'],label:'Only trapped mob in range'},
+      {path:['thirdStylePenalty'],label:'3rd Style Added Penalty (+)'}
+    ]
+  }
+];
+const WS_WEIGHT_PRESETS={
+  default:()=>JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS)),
+  hate1t:()=>{
+    let w=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
+    w.singleBase.blob=24;
+    w.blobPlusFixedBase={bat:62,meleer:70,ranger:76,mager:80};
+    w.conflictPairOffTick={'bat+mager':22,'bat+meleer':24,'meleer+ranger':32,'mager+meleer':34,'mager+ranger':36};
+    return w;
+  },
+  noFlick:()=>{
+    let w=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
+    w.singleBase.blob=22;
+    w.blobPlusFixedBase={bat:60,meleer:68,ranger:72,mager:76};
+    w.conflictPairOffTick={'bat+mager':38,'bat+meleer':40,'meleer+ranger':58,'mager+meleer':62,'mager+ranger':65};
+    return w;
+  },
+  flicker:()=>{
+    let w=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
+    w.singleBase.blob=12;
+    w.blobPlusFixedBase={bat:30,meleer:34,ranger:36,mager:38};
+    w.conflictPairOffTick={'bat+mager':18,'bat+meleer':20,'meleer+ranger':24,'mager+meleer':26,'mager+ranger':28};
+    w.offTick2tBonus=8;
+    return w;
+  }
+};
+
+function wsGetPathVal(obj,path){let cur=obj;for(let k of path)cur=cur?.[k];return cur}
+function wsSetPathVal(obj,path,val){
+  let cur=obj;
+  for(let i=0;i<path.length-1;i++){if(!cur[path[i]]||typeof cur[path[i]]!=='object')cur[path[i]]={};cur=cur[path[i]]}
+  cur[path[path.length-1]]=val;
+}
+function wsWeightInputId(path){return 'wsw-'+path.join('__').replace(/[^a-zA-Z0-9_-]/g,'_')}
+
+function wsWeightsAreCustomized(){
+  return JSON.stringify(WAVE_START_WEIGHTS)!==JSON.stringify(DEFAULT_WAVE_START_WEIGHTS);
+}
+function updateWsCogIndicator(){
+  let btn=document.getElementById('wsWeightsBtn');
+  if(!btn)return;
+  let custom=wsWeightsAreCustomized();
+  btn.classList.toggle('customized',custom);
+  btn.title=custom?'Customize Wave Start scoring weights (customized)':'Customize Wave Start scoring weights';
+}
+function renderWsWeightsForm(weightsObj){
+  let body=document.getElementById('wsWeightsBody');
+  if(!body)return;
+  let html='';
+  for(let grp of WS_WEIGHT_GROUPS){
+    html+=`<div class="ws-weights-group"><h2>${htmlEscape(grp.title)}</h2><p>${htmlEscape(grp.desc)}</p>`;
+    for(let f of grp.fields){
+      let id=wsWeightInputId(f.path);
+      let val=wsGetPathVal(weightsObj,f.path)??0;
+      html+=`<div class="ws-weight-row"><label for="${id}">${htmlEscape(f.label)}</label><input id="${id}" type="number" min="0" max="200" step="1" value="${val}"></div>`;
+    }
+    html+='</div>';
+  }
+  body.innerHTML=html;
+}
+function openWsWeightsDialog(){
+  let dlg=document.getElementById('wsWeightsDialog');
+  if(!dlg)return;
+  renderWsWeightsForm(WAVE_START_WEIGHTS);
+  if(typeof dlg.showModal==='function')dlg.showModal();
+  else dlg.setAttribute('open','');
+}
+function applyWsWeightsPreset(key){
+  let fn=WS_WEIGHT_PRESETS[key]||WS_WEIGHT_PRESETS.default;
+  renderWsWeightsForm(fn());
+}
+function readWsWeightsFromForm(){
+  let next=JSON.parse(JSON.stringify(WAVE_START_WEIGHTS));
+  for(let grp of WS_WEIGHT_GROUPS){
+    for(let f of grp.fields){
+      let el=document.getElementById(wsWeightInputId(f.path));
+      let v=Number(el?.value);
+      if(Number.isFinite(v))wsSetPathVal(next,f.path,Math.max(0,Math.min(200,Math.round(v))));
+    }
+  }
+  // Keep trappedMagerRespawn in sync across non-mager types when adjusted via the primary field
+  if(next.trappedMagerRespawn){
+    let r=next.trappedMagerRespawn.ranger;
+    next.trappedMagerRespawn.bat=r;
+    next.trappedMagerRespawn.meleer=Math.max(0,r-1);
+    next.trappedMagerRespawn.blob=Math.max(0,r-1);
+  }
+  return next;
+}
+function saveWsWeightsToStorage(){
+  try{
+    if(wsWeightsAreCustomized())localStorage.setItem(WS_WEIGHTS_STORAGE_KEY,JSON.stringify(WAVE_START_WEIGHTS));
+    else localStorage.removeItem(WS_WEIGHTS_STORAGE_KEY);
+  }catch(_){}
+}
+function loadSavedWsWeights(){
+  try{
+    let raw=localStorage.getItem(WS_WEIGHTS_STORAGE_KEY);
+    if(raw)wsApplyWeightOverrides(JSON.parse(raw));
+  }catch(_){}
+  updateWsCogIndicator();
+}
+function initializeWsWeightsDialog(){
+  loadSavedWsWeights();
+  let dlg=document.getElementById('wsWeightsDialog');
+  if(!dlg)return;
+  dlg.addEventListener('close',()=>{
+    let action=dlg.returnValue;
+    dlg.returnValue='';
+    if(action==='apply'){
+      wsApplyWeightOverrides(readWsWeightsFromForm());
+      saveWsWeightsToStorage();
+      updateWsCogIndicator();
+      if(appMode==='wavestart'&&waveStartMode&&document.getElementById('spawnCode')?.value.trim()){
+        runWaveStartFinder();
+      }
+    }
+  });
+  // Light-dismiss fallback when <dialog closedby="any"> is unsupported (e.g. Safari)
+  if(!('closedBy' in HTMLDialogElement.prototype)){
+    const outside=(e,d)=>{let r=d.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom};
+    let pressedOutside=false;
+    dlg.addEventListener('pointerdown',e=>{pressedOutside=outside(e,dlg)});
+    dlg.addEventListener('pointerup',e=>{if(pressedOutside&&outside(e,dlg))dlg.close()});
+  }
+}
+
 // ===== INIT =====
 window.addEventListener('beforeunload', ()=>{ if(window._autozukPool) window._autozukPool.terminate(); });
-populateRandomWaveSelect();initializeModeTabs();initializeEquipmentSelector();resizeCanvas();updatePreview();render();
+populateRandomWaveSelect();initializeModeTabs();initializeWsWeightsDialog();initializeEquipmentSelector();resizeCanvas();updatePreview();render();
 </script>
 </body>
 </html>

@@ -189,10 +189,10 @@ assert(waitDigWave.best && waitDigWave.best.plan && waitDigWave.best.plan.solved
 const waitStep = waitDigWave.best.plan.steps.find(s => s.action === 'wait-dig-kill');
 assert(!!waitStep && waitStep.killTarget.type === 'meleer' && waitStep.seeingCount === 1,
   'Y5OOM3OY6B2R1X4 waits for Meleer dig behind pillar instead of risking dig during Mager kill');
-assert(waitDigWave.best.plan.peakStepScore <= 15,
+assert(waitDigWave.best.plan.peakStepScore < 23,
   'waiting for dig lowers peak danger to ' + waitDigWave.best.plan.peakStepScore + ' (vs 23)');
 
-// 12. Mager secondary melee (max 52 through prayer) heavily penalized
+// 12. Mager secondary melee (max 52 through prayer) heavily penalized & off-tick flick beats 1t alt
 const sMagerMeleeAdj = scoreWaveStartResult(
   [mob('mager','magic',4,19,5,1)], // SW=(19,5) -> x=19..22, y=2..5 -> dist 1 from (18,5)
   [],
@@ -200,8 +200,18 @@ const sMagerMeleeAdj = scoreWaveStartResult(
 );
 assert(sMagerMeleeAdj.score >= 55 && sMagerMeleeAdj.tier === 'bad' && sMagerMeleeAdj.verdict === 'MAGE MELEE!',
   'Mager melee range heavily penalized (score=' + sMagerMeleeAdj.score + ', verdict=' + sMagerMeleeAdj.verdict + ')');
-assert(sBlobPlusRanger.score < sMagerMeleeAdj.score,
-  'Blob+Ranger (' + sBlobPlusRanger.score + ') beats eating unprayable max-52 Mager melees (' + sMagerMeleeAdj.score + ')');
+assert(sMR_offTick.score < sBlobPlusRanger.score,
+  'off-tick M+R (' + sMR_offTick.score + ') beats 1t-alt Blob+Ranger (' + sBlobPlusRanger.score + ')');
+assert(sBlobPlusRanger.score < sMR_sameTick.score,
+  '1t-alt Blob+Ranger (' + sBlobPlusRanger.score + ') beats same-tick M+R (' + sMR_sameTick.score + ')');
+
+// 12b. Custom weight overrides & reset
+wsApplyWeightOverrides({ conflictPairOffTick: { 'mager+ranger': 25 }, blobPlusFixedBase: { ranger: 80 } });
+assert(WAVE_START_WEIGHTS.conflictPairOffTick['mager+ranger'] === 25 && WAVE_START_WEIGHTS.blobPlusFixedBase.ranger === 80,
+  'wsApplyWeightOverrides updates live weights');
+wsResetWeightsToDefaults();
+assert(WAVE_START_WEIGHTS.conflictPairOffTick['mager+ranger'] === DEFAULT_WAVE_START_WEIGHTS.conflictPairOffTick['mager+ranger'],
+  'wsResetWeightsToDefaults restores defaults');
 
 // 13. North & South pillar stack off-tick solver + flick guide
 const nStackStart = wsEvaluateSnapshot(
