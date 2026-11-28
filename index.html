@@ -1543,6 +1543,19 @@ function wsMoveMobStep(mob,player,region,mobs){
   mob.hadLOS=mob.hasLOS;
   mob.hasLOS=mobHasLOS(region,mob,player);
   if(mob.hasLOS)return false;
+  // If overlapping/under the player (e.g. after a Meleer digs onto you), step cardinally off the player
+  if(collisionMath(mob.x,mob.y,mob.size,player.x,player.y,1)){
+    const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+    let fallback=null;
+    for(let [xo,yo] of dirs){
+      if(!hlCanMove(mob,xo,yo,region,mobs))continue;
+      let nx=mob.x+xo,ny=mob.y-yo;
+      if(!collisionMath(nx,ny,mob.size,player.x,player.y,1)){mob.x=nx;mob.y=ny;return true}
+      if(!fallback)fallback={x:nx,y:ny};
+    }
+    if(fallback){mob.x=fallback.x;mob.y=fallback.y;return true}
+    return false;
+  }
   let prevX=mob.x,prevY=mob.y;
   let dx=mob.x+Math.sign(player.x-mob.x);
   let dy=mob.y+Math.sign(player.y-mob.y);

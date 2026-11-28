@@ -179,6 +179,9 @@ const spicyWave = solveWaveStart('Y6OM3OX2Y1R5B4O', {S:true,W:true,N:true}, {wit
 assert(spicyWave.best && spicyWave.best.plan && spicyWave.best.plan.solved, 'Y6OM3OX2Y1R5B4O produces full solve');
 const maxRunTicks = Math.max(...spicyWave.best.plan.steps.map(s => s.moveTicks || 0));
 assert(maxRunTicks <= 4, 'Y6OM3OX2Y1R5B4O avoids suicidal cross-arena sprint (max moveTicks=' + maxRunTicks + ')');
+const dugStep = spicyWave.best.plan.steps.find(s => s.killTarget && s.killTarget.type === 'meleer');
+assert(dugStep && dugStep.seeingCount === 1 && dugStep.moveTicks === 0,
+  'dug Meleer steps off player so you can stay put and kill it 1v1 (seeing=' + (dugStep&&dugStep.seeingCount) + ', move=' + (dugStep&&dugStep.moveTicks) + 't)');
 
 globalThis.__tests = tests;
 `;
