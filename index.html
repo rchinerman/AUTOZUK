@@ -1420,7 +1420,9 @@ const WAVE_START_WEIGHTS={
   thirdStylePenalty:28,
   extraConflictMobPenalty:14,
   secondaryMelee:{mager:15,blob:10,ranger:8},
-  outOfBowfaRange:5
+  noHittableTarget:26,
+  noHittableSeeingTarget:15,
+  outOfBowfaRangeExtra:6
 };
 const WAVE_START_MOB_NAMES={
   mager:'Mager',ranger:'Ranger',meleer:'Meleer',blob:'Blob',bat:'Bat',
@@ -1512,12 +1514,17 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
   let hasTrappedMager=trapped.some(m=>m.type==='mager');
   let hasTrappedMeleer=trapped.some(m=>m.type==='meleer');
   let minPillarDist=wsMinPillarDist(playerPos.x,playerPos.y,region.pillars);
+  let hittableTrapped=trapped.filter(m=>m.size&&m.x!==undefined&&playerHasLOS(region,playerPos.x,playerPos.y,m,WAVE_START_BOWFA_RANGE));
 
   if(seeing.length===0){
     breakdown.push({label:'0 mobs have line of sight (full safespot)',delta:0});
+    if(hittableTrapped.length>0){
+      breakdown.push({label:`Free Bowfa DPS on ${hittableTrapped.length} trapped mob${hittableTrapped.length>1?'s':''}`,delta:0});
+    }
     return{
       score:0,tier:'safe',verdict:'FULL SAFESPOT',recommendedPrayer:'none',
       sameTickConflict:false,distinctStyleCount:0,earliestSightTick:Infinity,
+      hittableSeeingCount:0,hittableTrappedCount:hittableTrapped.length,
       minPillarDist,breakdown,warnings
     };
   }
@@ -1674,6 +1681,7 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
       breakdown.push({label:'Trapped Meleer dig timer while killing Ranger',delta:W.trappedMeleerDigWithRanger});
     }
   }
+  let hittableSeeing=[],unhittableSeeing=[];
   for(let m of seeing){
     if(canUseSecondaryMelee(m,playerPos)&&W.secondaryMelee[m.type]){
       let pen=W.secondaryMelee[m.type];
@@ -1681,17 +1689,39 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
       breakdown.push({label:`${WAVE_START_MOB_NAMES[m.type]} in melee distance (melee risk)`,delta:pen});
       warnings.push(`${WAVE_START_MOB_NAMES[m.type]} can melee you from 1 tile away`);
     }
-    let d=distToMob(playerPos.x,playerPos.y,m);
-    if(d>WAVE_START_BOWFA_RANGE){
-      score+=W.outOfBowfaRange;
-      breakdown.push({label:`${WAVE_START_MOB_NAMES[m.type]} out of Bowfa range (${d}t > 10t)`,delta:W.outOfBowfaRange});
+    if(playerHasLOS(region,playerPos.x,playerPos.y,m,WAVE_START_BOWFA_RANGE))hittableSeeing.push(m);
+    else unhittableSeeing.push(m);
+  }
+  if(hittableSeeing.length===0){
+    if(hittableTrapped.length===0){
+      score+=W.noHittableTarget;
+      breakdown.push({label:'Cannot hit back with Bowfa — must move to progress wave',delta:W.noHittableTarget});
+      warnings.push('No seeing mob is in Bowfa range (10t) — you must move off this tile to kill anything');
+      if(tier==='good'||tier==='ok'){
+        tier='warn';
+        if(fixedStyles.size<=1&&blobs.length<=1&&!(fixedStyles.size===1&&blobs.length===1))verdict='OUT OF RANGE';
+      }
+    }else{
+      score+=W.noHittableSeeingTarget;
+      breakdown.push({label:'Cannot hit seeing mob with Bowfa (only trapped mob in range)',delta:W.noHittableSeeingTarget});
+      warnings.push('Seeing mob is beyond Bowfa range (10t) — only trapped mob(s) can be hit from here');
+      if(tier==='good')tier='ok';
+    }
+  }else if(unhittableSeeing.length>0){
+    for(let m of unhittableSeeing){
+      let d=distToMob(playerPos.x,playerPos.y,m);
+      score+=W.outOfBowfaRangeExtra;
+      breakdown.push({label:`${WAVE_START_MOB_NAMES[m.type]} out of Bowfa range (${d}t > 10t)`,delta:W.outOfBowfaRangeExtra});
       warnings.push(`${WAVE_START_MOB_NAMES[m.type]} is beyond Bowfa's 10-tile range`);
     }
   }
 
   return{
     score,tier,verdict,recommendedPrayer,sameTickConflict,
-    distinctStyleCount,earliestSightTick,minPillarDist,breakdown,
+    distinctStyleCount,earliestSightTick,
+    hittableSeeingCount:hittableSeeing.length,
+    hittableTrappedCount:hittableTrapped.length,
+    minPillarDist,breakdown,
     warnings:[...new Set(warnings)]
   };
 }
@@ -1702,6 +1732,8 @@ function wsCompareResults(a,b){
   if(a.score!==b.score)return a.score-b.score;
   if(a.seeingCount!==b.seeingCount)return a.seeingCount-b.seeingCount;
   if(a.distinctStyleCount!==b.distinctStyleCount)return a.distinctStyleCount-b.distinctStyleCount;
+  if((a.hittableSeeingCount||0)!==(b.hittableSeeingCount||0))return (b.hittableSeeingCount||0)-(a.hittableSeeingCount||0);
+  if((a.hittableTrappedCount||0)!==(b.hittableTrappedCount||0))return (b.hittableTrappedCount||0)-(a.hittableTrappedCount||0);
   if(a.earliestSightTick!==b.earliestSightTick)return b.earliestSightTick-a.earliestSightTick;
   if(a.minPillarDist!==b.minPillarDist)return a.minPillarDist-b.minPillarDist;
   if(a.y!==b.y)return a.y-b.y;
@@ -1735,7 +1767,7 @@ function wsSimulateTile(parsed,playerPos,region){
   for(let m of mobs){
     let hasLOS=mobHasLOS(region,m,player);
     let dist=distToMob(player.x,player.y,m);
-    let inBowfaRange=dist<=WAVE_START_BOWFA_RANGE;
+    let inBowfaRange=playerHasLOS(region,player.x,player.y,m,WAVE_START_BOWFA_RANGE);
     let secondaryMelee=hasLOS&&canUseSecondaryMelee(m,player);
     let snap={
       id:m.id,type:m.type,letter:MOB_DEFS[m.type].letter,color:MOB_DEFS[m.type].color,
@@ -1765,6 +1797,8 @@ function wsSimulateTile(parsed,playerPos,region){
     sameTickConflict:evalRes.sameTickConflict,
     distinctStyleCount:evalRes.distinctStyleCount,
     earliestSightTick:evalRes.earliestSightTick,
+    hittableSeeingCount:evalRes.hittableSeeingCount,
+    hittableTrappedCount:evalRes.hittableTrappedCount,
     minPillarDist:evalRes.minPillarDist,
     breakdown:evalRes.breakdown,
     warnings:evalRes.warnings
@@ -4195,13 +4229,32 @@ function showWaveStartDetail(x,y){
   }else{
     trappedHtml='<div class="ws-mob-list">'+res.trapped.map(m=>{
       let tc=isDarkColor(m.color)?'#fff':'#000';
-      let note=m.type==='meleer'?'trapped (digs later)':m.type==='mager'?'trapped (can respawn)':'trapped';
+      let notes=[];
+      if(m.inBowfaRange)notes.push('free Bowfa target!');
+      if(m.type==='meleer')notes.push('digs later');
+      else if(m.type==='mager')notes.push('can respawn');
+      if(!notes.length)notes.push('trapped');
       return `<div class="ws-mob-row trapped">
         <span class="mob-col-badge" style="background:${m.color};color:${tc}">${m.letter}</span>
         <span>${WAVE_START_MOB_NAMES[m.type]} (${m.x},${m.y})</span>
-        <span class="ws-mob-meta">${note}</span>
+        <span class="ws-mob-meta" style="${m.inBowfaRange?'color:#3ee374;font-weight:700':''}">${notes.join(' · ')}</span>
       </div>`;
     }).join('')+'</div>';
+  }
+
+  let bowfaTargetText,bowfaTargetClass;
+  if(res.seeingCount===0){
+    bowfaTargetText=res.hittableTrappedCount>0?`${res.hittableTrappedCount} trapped (free DPS!)`:'None (safespot)';
+    bowfaTargetClass='good';
+  }else if(res.hittableSeeingCount===0){
+    bowfaTargetText=res.hittableTrappedCount>0?`0/${res.seeingCount} seeing (${res.hittableTrappedCount} trapped)`:`0/${res.seeingCount} seeing (must move!)`;
+    bowfaTargetClass=res.hittableTrappedCount>0?'warn':'bad';
+  }else if(res.hittableSeeingCount<res.seeingCount){
+    bowfaTargetText=`${res.hittableSeeingCount}/${res.seeingCount} seeing in range`;
+    bowfaTargetClass='warn';
+  }else{
+    bowfaTargetText=`All ${res.seeingCount} seeing in range`;
+    bowfaTargetClass='good';
   }
 
   let breakdownHtml='<div class="ws-breakdown">'+res.breakdown.map(b=>
@@ -4224,6 +4277,7 @@ function showWaveStartDetail(x,y){
     </div>
     <div class="detail-stat"><span class="label score-active">Bowfa Danger Score</span><span class="value ${scoreClass}">${res.score}</span></div>
     <div class="detail-stat"><span class="label">Mobs Seeing You</span><span class="value ${res.seeingCount===0?'good':res.seeingCount===1?'warn':'bad'}">${res.seeingCount} / ${res.seeingCount+res.trappedCount}</span></div>
+    <div class="detail-stat"><span class="label">Bowfa Targets</span><span class="value ${bowfaTargetClass}">${bowfaTargetText}</span></div>
     <div class="detail-stat"><span class="label">Distinct Styles</span><span class="value">${res.distinctStyleCount}</span></div>
     <div class="detail-stat"><span class="label">Wave Settles At</span><span class="value">T+${res.settledTick} (tick ${15+res.settledTick})</span></div>
     ${warningsHtml}

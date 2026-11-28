@@ -51,12 +51,13 @@ const rEmpty = scoreWaveStartResult([], [{type:'mager'}], {x:18,y:5}, fullRegion
 assert(rEmpty.score === 0 && rEmpty.verdict === 'FULL SAFESPOT', '0 seeing mobs scores 0');
 
 // 1 Mager (no meleer) vs 1 Ranger (mager trapped) vs 1 Bat (mager trapped)
+// Use clear unobstructed positions relative to player at (18,5) (north of N pillar)
 const mob = (type, style, atkSpeed, x, y, tick=1) => ({
   type, style, atkSpeed, size: MOB_DEFS[type].size, x, y, firstSightTick: tick
 });
-const sMagerOnly = scoreWaveStartResult([mob('mager','magic',4,20,12,1)], [mob('ranger','range',4,2,6,1)], {x:18,y:5}, fullRegion);
-const sRangerTrappedMager = scoreWaveStartResult([mob('ranger','range',4,20,12,1)], [mob('mager','magic',4,2,6,1)], {x:18,y:5}, fullRegion);
-const sBatTrappedMager = scoreWaveStartResult([mob('bat','range',3,20,10,1)], [mob('mager','magic',4,2,6,1)], {x:18,y:5}, fullRegion);
+const sMagerOnly = scoreWaveStartResult([mob('mager','magic',4,22,5,1)], [mob('ranger','range',4,2,6,1)], {x:18,y:5}, fullRegion);
+const sRangerTrappedMager = scoreWaveStartResult([mob('ranger','range',4,22,5,1)], [mob('mager','magic',4,2,6,1)], {x:18,y:5}, fullRegion);
+const sBatTrappedMager = scoreWaveStartResult([mob('bat','range',3,22,5,1)], [mob('mager','magic',4,2,6,1)], {x:18,y:5}, fullRegion);
 assert(sMagerOnly.score < sBatTrappedMager.score,
   '1 Mager (' + sMagerOnly.score + ') beats 1 Bat when mager trapped (' + sBatTrappedMager.score + ')');
 assert(sMagerOnly.score < sRangerTrappedMager.score,
@@ -64,13 +65,13 @@ assert(sMagerOnly.score < sRangerTrappedMager.score,
 
 // 1 Mager WITH trapped Meleer vs 1 Bat / 1 Meleer / 1 Ranger
 const sMagerWithTrappedMeleer = scoreWaveStartResult(
-  [mob('mager','magic',4,20,12,1)],
-  [mob('meleer','melee',4,2,6,1)],
+  [mob('mager','magic',4,22,5,1)],
+  [mob('meleer','melee',4,18,14,1)],
   {x:18,y:5}, fullRegion
 );
 const sMeleerOnly = scoreWaveStartResult(
-  [mob('meleer','melee',4,17,5,1)],
-  [mob('mager','magic',4,2,6,1)],
+  [mob('meleer','melee',4,14,5,1)],
+  [mob('mager','magic',4,18,14,1)],
   {x:18,y:5}, fullRegion
 );
 assert(sMagerWithTrappedMeleer.score > sMagerOnly.score + 10,
@@ -80,29 +81,42 @@ assert(sMeleerOnly.score < sMagerWithTrappedMeleer.score,
 assert(sBatTrappedMager.score < sMagerWithTrappedMeleer.score,
   '1 Bat (' + sBatTrappedMager.score + ') beats 1 Mager + trapped Meleer (' + sMagerWithTrappedMeleer.score + ')');
 
+// Out-of-Bowfa-range seeing mob (cannot hit back -> must move to progress wave)
+const sMagerOutOfRange = scoreWaveStartResult(
+  [mob('mager','magic',4,3,5,1)], // dist 12 from (18,5), unobstructed
+  [mob('ranger','range',4,18,14,1)],
+  {x:18,y:5}, fullRegion
+);
+assert(sMagerOutOfRange.hittableSeeingCount === 0 && sMagerOutOfRange.verdict === 'OUT OF RANGE',
+  '1 Mager at dist 12 is flagged OUT OF RANGE (score=' + sMagerOutOfRange.score + ')');
+assert(sRangerTrappedMager.score < sMagerOutOfRange.score && sBatTrappedMager.score < sMagerOutOfRange.score,
+  'killable Ranger (' + sRangerTrappedMager.score + ') and Bat (' + sBatTrappedMager.score + ') beat unreachable Mager (' + sMagerOutOfRange.score + ')');
+
 // Blob + anything penalized heavily compared to single style
 const sBlobPlusRanger = scoreWaveStartResult(
-  [mob('blob','blob',3,20,12,1), mob('ranger','range',4,23,12,2)],
+  [mob('blob','blob',3,22,5,1), mob('ranger','range',4,22,2,2)],
   [],
   {x:18,y:5}, fullRegion
 );
 const sRangerPlusBat = scoreWaveStartResult(
-  [mob('ranger','range',4,20,12,1), mob('bat','range',3,22,10,2)],
+  [mob('ranger','range',4,22,5,1), mob('bat','range',3,22,2,2)],
   [],
   {x:18,y:5}, fullRegion
 );
 assert(sRangerPlusBat.score < sBlobPlusRanger.score,
   'same-style Ranger+Bat (' + sRangerPlusBat.score + ') beats Blob+Ranger (' + sBlobPlusRanger.score + ')');
 assert(sBlobPlusRanger.verdict === 'BLOB MIX', 'Blob+Ranger labeled BLOB MIX');
+assert(sMagerOutOfRange.score < sBlobPlusRanger.score,
+  'unreachable 1 Mager (' + sMagerOutOfRange.score + ') still beats Blob+Ranger (' + sBlobPlusRanger.score + ')');
 
 // Same-tick vs off-tick Mager + Ranger
 const sMR_offTick = scoreWaveStartResult(
-  [mob('mager','magic',4,20,12,1), mob('ranger','range',4,23,12,2)],
+  [mob('mager','magic',4,22,5,1), mob('ranger','range',4,22,2,2)],
   [],
   {x:18,y:5}, fullRegion
 );
 const sMR_sameTick = scoreWaveStartResult(
-  [mob('mager','magic',4,20,12,1), mob('ranger','range',4,23,12,5)],
+  [mob('mager','magic',4,22,5,1), mob('ranger','range',4,22,2,5)],
   [],
   {x:18,y:5}, fullRegion
 );
