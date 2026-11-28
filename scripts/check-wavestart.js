@@ -215,11 +215,17 @@ assert(sMR_offTick.score < sBlobPlusRanger.score,
 assert(sBlobPlusRanger.score < sMR_sameTick.score,
   '1t-alt Blob+Ranger (' + sBlobPlusRanger.score + ') beats same-tick M+R (' + sMR_sameTick.score + ')');
 
-// 12b. Bat + Blob cannot be 1t-alternated (3t Bat breaks 2t cycle)
+// 12b. Bat + Blob warns cannot 1t-alt, is milder than Blob+Ranger (fast Bat burst), and Blob on multi-style is heavily penalized
 const sBatBlob = scoreWaveStartResult([mob('bat','range',3,22,5,1), mob('blob','blob',3,22,2,2)], [], {x:18,y:5}, fullRegion);
 const fgBatBlob = wsBuildFlickGuide([mob('bat','range',3,22,5,1), mob('blob','blob',3,22,2,2)], {x:18,y:5}, {x:18,y:5}, false, null);
-assert(sBatBlob.score >= 58 && fgBatBlob && fgBatBlob.type === 'bat-blob',
-  'Bat+Blob penalized (' + sBatBlob.score + ') and warns cannot 1t-alt (' + (fgBatBlob && fgBatBlob.label) + ')');
+assert(sBatBlob.score >= 42 && sBatBlob.score < sBlobPlusRanger.score && fgBatBlob && fgBatBlob.type === 'bat-blob',
+  'Bat+Blob (' + sBatBlob.score + ') beats Blob+Ranger (' + sBlobPlusRanger.score + ') and warns cannot 1t-alt (' + (fgBatBlob && fgBatBlob.label) + ')');
+const sMultiPlusBlob = scoreWaveStartResult(
+  [mob('mager','magic',4,22,5,1), mob('meleer','melee',4,17,5,3), mob('blob','blob',3,22,2,1)],
+  [], {x:18,y:5}, fullRegion
+);
+assert(sMultiPlusBlob.score >= 74 && sMultiPlusBlob.score > sBlobPlusRanger.score,
+  'Mager+Meleer+Blob (' + sMultiPlusBlob.score + ') heavily penalized above Blob+Ranger (' + sBlobPlusRanger.score + ')');
 
 // 12c. Custom weight overrides & reset
 wsApplyWeightOverrides({ conflictPairOffTick: { 'mager+ranger': 25 }, blobPlusFixedBase: { ranger: 80 } });
@@ -280,6 +286,16 @@ assert(bestNib.plan.combinedScore <= 24,
 const magicTileWave = solveWaveStart('Y5OOM3OY6B2R1X4', {S:true,W:true,N:true}, {withLookahead:true, checkNibFreeze:true});
 assert(magicTileWave.freezeStarts.length > 0 && magicTileWave.freezeStarts[0].castPos.x === 17 && magicTileWave.freezeStarts[0].castPos.y === 5,
   'Y5OOM3OY6B2R1X4 finds classic Magic Tile (17,5) freeze start -> (' + (magicTileWave.freezeStarts[0] && magicTileWave.freezeStarts[0].x + ',' + magicTileWave.freezeStarts[0].y) + ')');
+
+// 17. Bat killed before Blob on Blob+Bat, and Blob+Bat (12,25) beats Mager+Meleer+Blob (19,2) on M3OX4B2R5OOY1O
+const batBlobWave = solveWaveStart('M3OX4B2R5OOY1O', {S:true,W:true,N:true}, {withLookahead:true});
+const r1225 = batBlobWave.results['12,25'];
+const r1902 = batBlobWave.results['19,2'];
+assert(r1225 && r1902 && r1225.score < r1902.score - 20,
+  'M3OX4B2R5OOY1O: Blob+Bat (12,25 score=' + r1225.score + ') clearly beats Mager+Meleer+Blob (19,2 score=' + r1902.score + ')');
+const p1225 = r1225.plan || wsPlanSolve(r1225, fullRegion);
+assert(p1225.steps[0].killTarget.type === 'bat' && p1225.steps[1].killTarget.type === 'blob',
+  'M3OX4B2R5OOY1O @(12,25) bursts Bat first (step 1) before splitting Blob (step 2)');
 
 globalThis.__tests = tests;
 `;

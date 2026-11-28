@@ -1542,7 +1542,8 @@ const DEFAULT_WAVE_START_WEIGHTS={
   trappedMagerRespawn:{ranger:4,meleer:3,bat:4,blob:3},
   trappedMeleerDigWithMager:18,
   trappedMeleerDigWithRanger:5,
-  blobPlusFixedBase:{bat:58,meleer:56,ranger:60,mager:64},
+  blobPlusFixedBase:{bat:44,meleer:56,ranger:60,mager:64},
+  blobOnMultiStyle:38,
   extraBlobPenalty:14,
   conflictPairOffTick:{
     'bat+mager':26,
@@ -1823,7 +1824,7 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
       }else if(has3t4t){
         score+=W.conflictPair3t4tBonus;
         breakdown.push({label:'3t Bat + 4t mob cycle clash',delta:W.conflictPair3t4tBonus});
-      }else if(has2tOffTick){
+      }else if(has2tOffTick&&blobs.length===0){
         let bonus=W.offTick2tBonus||0;
         if(bonus>0){
           score=Math.max(1,score-bonus);
@@ -1860,9 +1861,10 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
       recommendedPrayer='danger';
     }
     if(blobs.length>0){
-      let blobAdd=blobs.length*W.extraBlobPenalty;
+      let blobAdd=(W.blobOnMultiStyle??38)+(blobs.length-1)*W.extraBlobPenalty;
       score+=blobAdd;
-      breakdown.push({label:`+${blobs.length} Blob${blobs.length>1?'s':''} on top of multi-style`,delta:blobAdd});
+      breakdown.push({label:`+${blobs.length} Blob${blobs.length>1?'s':''} on top of multi-style flick`,delta:blobAdd});
+      warnings.push('Blob on top of multi-style flick forces heavy multi-prayer flicking');
       tier='bad';
       if(!hasSameTick4t)verdict='HEAVY MULTI';
       recommendedPrayer='danger';
@@ -2759,6 +2761,10 @@ function wsPlanSolve(startResult,region){
       // Option A: Kill reachable target(s) from current tile (including sniping trapped mobs while safely camping 1 prayer)
       for(let candTarget of killCandidates){
         let adv=wsAdvanceAfterKill(cur,candTarget,region);
+        // Penalize splitting a Blob (14t + 3 Bloblets) while a fast Bat (8t) is also hitting you
+        let splitBlobWithBat=(candTarget.type==='blob'&&cur.seeing.some(m=>m.type==='bat'&&m.inBowfaRange));
+        let splitPen=splitBlobWithBat?12:0;
+        let stepDangerVal=cur.stepDanger+splitPen;
         let stepObj={
           stepNum:br.steps.length+1,
           action:isFirst?'start-kill':(cur.moveTicks>0?'move-kill':'stay-kill'),
@@ -2774,7 +2780,7 @@ function wsPlanSolve(startResult,region){
           killTicks:adv.killTicks,
           dugDuringKill:adv.dugMeleers.length>0,
           score:cur.score,
-          stepDanger:cur.stepDanger,
+          stepDanger:stepDangerVal,
           tier:cur.tier,
           verdict:cur.verdict,
           recommendedPrayer:cur.recommendedPrayer,
@@ -2784,12 +2790,12 @@ function wsPlanSolve(startResult,region){
           trapped:cur.trapped,
           snapshotMobs:cur.snapshotMobs,
           settledTick:cur.settledTick,
-          breakdown:cur.breakdown,
+          breakdown:splitPen?[...(cur.breakdown||[]),{label:'Splitting Blob while Bat is alive spawns Bloblets',delta:splitPen}]:cur.breakdown,
           warnings:cur.warnings
         };
         let newSteps=[...br.steps,stepObj];
-        let newPeak=Math.max(br.peakStepScore,cur.stepDanger);
-        let newFollowup=br.followupSum+(isFirst?0:cur.stepDanger);
+        let newPeak=Math.max(br.peakStepScore,stepDangerVal);
+        let newFollowup=br.followupSum+(isFirst?0:stepDangerVal)+splitPen;
         let newTicks=br.totalTicks+cur.moveTicks+adv.killTicks;
         let newMoves=br.totalMoves+(cur.moveTicks>0?1:0);
         let newDig=br.hasDigEvent||adv.dugMeleers.length>0;
@@ -6291,7 +6297,8 @@ const WS_WEIGHT_GROUPS=[
       {path:['blobPlusFixedBase','mager'],label:'Blob + Mager'},
       {path:['blobPlusFixedBase','ranger'],label:'Blob + Ranger'},
       {path:['blobPlusFixedBase','meleer'],label:'Blob + Meleer'},
-      {path:['blobPlusFixedBase','bat'],label:'Blob + Bat (no 1t alt)'},
+      {path:['blobPlusFixedBase','bat'],label:'Blob + Bat (burst Bat)'},
+      {path:['blobOnMultiStyle'],label:'Blob on Multi-Style Flick (+)'},
       {path:['extraBlobPenalty'],label:'Extra Blob on top (+)'},
       {path:['singleBase','blob'],label:'Solo Blob (1t/2t alt)'}
     ]
@@ -6338,21 +6345,24 @@ const WS_WEIGHT_PRESETS={
   hate1t:()=>{
     let w=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
     w.singleBase.blob=24;
-    w.blobPlusFixedBase={bat:72,meleer:70,ranger:76,mager:80};
+    w.blobPlusFixedBase={bat:52,meleer:70,ranger:76,mager:80};
+    w.blobOnMultiStyle=46;
     w.conflictPairOffTick={'bat+mager':22,'bat+meleer':24,'meleer+ranger':32,'mager+meleer':34,'mager+ranger':36};
     return w;
   },
   noFlick:()=>{
     let w=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
     w.singleBase.blob=22;
-    w.blobPlusFixedBase={bat:70,meleer:68,ranger:72,mager:76};
+    w.blobPlusFixedBase={bat:52,meleer:68,ranger:72,mager:76};
+    w.blobOnMultiStyle=48;
     w.conflictPairOffTick={'bat+mager':38,'bat+meleer':40,'meleer+ranger':58,'mager+meleer':62,'mager+ranger':65};
     return w;
   },
   flicker:()=>{
     let w=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
     w.singleBase.blob=12;
-    w.blobPlusFixedBase={bat:44,meleer:34,ranger:36,mager:38};
+    w.blobPlusFixedBase={bat:32,meleer:34,ranger:36,mager:38};
+    w.blobOnMultiStyle=28;
     w.conflictPairOffTick={'bat+mager':18,'bat+meleer':20,'meleer+ranger':24,'mager+meleer':26,'mager+ranger':28};
     w.offTick2tBonus=8;
     return w;
