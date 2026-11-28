@@ -184,14 +184,17 @@ if (magerStartHittableMeleer) {
     'hittable trapped Meleer is sniped before 44t Mager to prevent dig');
 }
 
-// 10. No suicidal cross-pillar sprints through multi-style fire (regression: Y6OM3OX2Y1R5B4O)
+// 10. No suicidal cross-pillar sprints through multi-style fire (regression: Y6OM3OX2Y1R5B4O) + dug Meleer cardinal step-off
 const spicyWave = solveWaveStart('Y6OM3OX2Y1R5B4O', {S:true,W:true,N:true}, {withLookahead:true});
 assert(spicyWave.best && spicyWave.best.plan && spicyWave.best.plan.solved, 'Y6OM3OX2Y1R5B4O produces full solve');
 const maxRunTicks = Math.max(...spicyWave.best.plan.steps.map(s => s.moveTicks || 0));
 assert(maxRunTicks <= 4, 'Y6OM3OX2Y1R5B4O avoids suicidal cross-arena sprint (max moveTicks=' + maxRunTicks + ')');
-const dugStep = spicyWave.best.plan.steps.find(s => s.killTarget && s.killTarget.type === 'meleer');
-assert(dugStep && dugStep.seeingCount === 1 && dugStep.moveTicks === 0,
-  'dug Meleer steps off player so you can stay put and kill it 1v1 (seeing=' + (dugStep&&dugStep.seeingCount) + ', move=' + (dugStep&&dugStep.moveTicks) + 't)');
+// Verify dug Meleer overlapping player steps off cardinally so player can kill it 1v1 without moving
+const dugMob = hlCreateMob('meleer', 18, 5, 99);
+wsPlaceDugMeleer(dugMob, {x:18, y:5, size:1}, fullRegion, [dugMob]);
+const dugSettled = wsSimulateMoveAndSettle([dugMob], {x:18, y:5}, {x:18, y:5}, fullRegion);
+assert(dugSettled.seeingCount === 1 && !collisionMath(dugSettled.seeing[0].x, dugSettled.seeing[0].y, dugSettled.seeing[0].size, 18, 5, 1),
+  'dug Meleer steps off player so you can stay put and kill it 1v1');
 
 // 11. Waiting behind pillar for Meleer dig when safespotted (regression: Y5OOM3OY6B2R1X4)
 const waitDigWave = solveWaveStart('Y5OOM3OY6B2R1X4', {S:true,W:true,N:true}, {withLookahead:true});
@@ -296,6 +299,13 @@ assert(r1225 && r1902 && r1225.score < r1902.score - 20,
 const p1225 = r1225.plan || wsPlanSolve(r1225, fullRegion);
 assert(p1225.steps[0].killTarget.type === 'bat' && p1225.steps[1].killTarget.type === 'blob',
   'M3OX4B2R5OOY1O @(12,25) bursts Bat first (step 1) before splitting Blob (step 2)');
+
+// 18. Snipe trapped Meleer at Step 1 before its dig timer expires (regression: Y5M6R3OOOB1Y4X2 @(17,6))
+const meleerSnipeWave = solveWaveStart('Y5M6R3OOOB1Y4X2', {S:true,W:true,N:true}, {withLookahead:true});
+const r176 = meleerSnipeWave.results['17,6'];
+assert(r176 && r176.plan && r176.plan.solved, 'Y5M6R3OOOB1Y4X2 @(17,6) produces full solve');
+assert(r176.plan.steps[0].killTarget.type === 'meleer' && r176.plan.steps[0].killTarget.trappedTarget === true && !r176.plan.hasDigEvent,
+  'Y5M6R3OOOB1Y4X2 @(17,6) snipes trapped Meleer at Step 1 while praying Range to prevent dig (solve=' + r176.plan.combinedScore + ')');
 
 globalThis.__tests = tests;
 `;

@@ -2694,7 +2694,16 @@ function wsAdvanceAfterKill(stepEval,target,region){
   let remaining=stepEval.snapshotMobs.filter(m=>m.id!==target.id).map(m=>({...m}));
   let dugMeleers=[];
   let player={x:stepEval.x,y:stepEval.y,size:1};
-  // Advance dig progress for trapped meleers during this kill
+  // Check if the target itself is a trapped Meleer that will dig before Bowfa finishes killing it
+  let targetObj=stepEval.snapshotMobs.find(m=>m.id===target.id);
+  let targetMeleerDug=false;
+  if(targetObj&&targetObj.type==='meleer'&&!targetObj.hasLOS){
+    if((targetObj.digProgress||0)+killTicks>=WS_MELEER_DIG_TICKS){
+      targetMeleerDug=true;
+      dugMeleers.push(targetObj.id);
+    }
+  }
+  // Advance dig progress for other trapped meleers during this kill
   let tempMobs=wsCloneMobsForPhase(remaining);
   for(let m of tempMobs){
     if(m.type==='meleer'&&!mobHasLOS(region,m,player)){
@@ -2705,12 +2714,24 @@ function wsAdvanceAfterKill(stepEval,target,region){
       }
     }
   }
+  // If a trapped Meleer digs mid-kill while non-melee threats are actively attacking you,
+  // you are forced to flick/tank the dug Meleer alongside those seeing threats!
+  let digConflictPenalty=0;
+  if((dugMeleers.length>0||targetMeleerDug)&&stepEval.seeing&&stepEval.seeing.length>0){
+    if(stepEval.seeing.some(m=>m.style!=='melee')){
+      let hasBlob=stepEval.seeing.some(m=>m.type==='blob');
+      let hasBig=stepEval.seeing.some(m=>m.type==='mager'||m.type==='ranger');
+      if(hasBlob)digConflictPenalty=34;
+      else if(hasBig)digConflictPenalty=28;
+      else digConflictPenalty=18;
+    }
+  }
   if(tempMobs.length===0){
-    return{done:true,killTicks,dugMeleers,nextEval:null};
+    return{done:true,killTicks,dugMeleers,digConflictPenalty,nextEval:null};
   }
   // Re-settle remaining mobs on the same tile (catches unblocked mobs + dug meleer)
   let nextEval=wsSimulateMoveAndSettle(tempMobs,player,player,region);
-  return{done:false,killTicks,dugMeleers,nextEval};
+  return{done:false,killTicks,dugMeleers,digConflictPenalty,nextEval};
 }
 
 function wsCompareBranches(a,b){
@@ -2764,7 +2785,15 @@ function wsPlanSolve(startResult,region){
         // Penalize splitting a Blob (14t + 3 Bloblets) while a fast Bat (8t) is also hitting you
         let splitBlobWithBat=(candTarget.type==='blob'&&cur.seeing.some(m=>m.type==='bat'&&m.inBowfaRange));
         let splitPen=splitBlobWithBat?12:0;
-        let stepDangerVal=cur.stepDanger+splitPen;
+        let digPen=adv.digConflictPenalty||0;
+        let extraPen=splitPen+digPen;
+        let stepDangerVal=cur.stepDanger+extraPen;
+        let stepBd=cur.breakdown;
+        if(extraPen>0){
+          stepBd=[...(cur.breakdown||[])];
+          if(splitPen>0)stepBd.push({label:'Splitting Blob while Bat is alive spawns Bloblets',delta:splitPen});
+          if(digPen>0)stepBd.push({label:'Meleer digs mid-kill into active seeing threat(s)',delta:digPen});
+        }
         let stepObj={
           stepNum:br.steps.length+1,
           action:isFirst?'start-kill':(cur.moveTicks>0?'move-kill':'stay-kill'),
@@ -2790,12 +2819,12 @@ function wsPlanSolve(startResult,region){
           trapped:cur.trapped,
           snapshotMobs:cur.snapshotMobs,
           settledTick:cur.settledTick,
-          breakdown:splitPen?[...(cur.breakdown||[]),{label:'Splitting Blob while Bat is alive spawns Bloblets',delta:splitPen}]:cur.breakdown,
+          breakdown:stepBd,
           warnings:cur.warnings
         };
         let newSteps=[...br.steps,stepObj];
         let newPeak=Math.max(br.peakStepScore,stepDangerVal);
-        let newFollowup=br.followupSum+(isFirst?0:stepDangerVal)+splitPen;
+        let newFollowup=br.followupSum+(isFirst?0:stepDangerVal)+extraPen;
         let newTicks=br.totalTicks+cur.moveTicks+adv.killTicks;
         let newMoves=br.totalMoves+(cur.moveTicks>0?1:0);
         let newDig=br.hasDigEvent||adv.dugMeleers.length>0;
@@ -2984,9 +3013,21 @@ function wsPlanSolve(startResult,region){
           picked.push(mv);
         }
         for(let mv of picked){
-          let kt=wsPickKillTarget(mv);
+          let mvCands=wsGetKillCandidates(mv);
+          let kt=mvCands[0]||null;
           if(!kt)continue;
           let adv=wsAdvanceAfterKill(mv,kt,region);
+          // If killing the primary seeing target causes a mid-kill Meleer dig and a trapped Meleer is snipeable, prefer sniping it!
+          if(adv.digConflictPenalty>0&&mvCands.length>1){
+            let trapMeleer=mvCands.find(c=>!c.hasLOS&&c.type==='meleer');
+            if(trapMeleer){
+              let trapAdv=wsAdvanceAfterKill(mv,trapMeleer,region);
+              if(trapAdv.digConflictPenalty<adv.digConflictPenalty){kt=trapMeleer;adv=trapAdv}
+            }
+          }
+          let digPen=adv.digConflictPenalty||0;
+          let mvStepDanger=mv.stepDanger+digPen;
+          let mvBd=digPen>0?[...(mv.breakdown||[]),{label:'Meleer digs mid-kill into active seeing threat(s)',delta:digPen}]:mv.breakdown;
           let stepFrom=mv.setupPos||{x:cur.x,y:cur.y};
           let flickGuide=wsBuildFlickGuide(mv.seeing,stepFrom,{x:mv.x,y:mv.y},mv.walkOnly,mv.setupPos||null);
           let stepObj={
@@ -3001,16 +3042,16 @@ function wsPlanSolve(startResult,region){
             killTarget:{id:kt.id,type:kt.type,letter:kt.letter,color:kt.color,x:kt.x,y:kt.y,freeSafespot:mv.seeingCount===0,trappedTarget:!kt.hasLOS},
             killTicks:adv.killTicks,
             dugDuringKill:adv.dugMeleers.length>0,
-            score:mv.score,stepDanger:mv.stepDanger,
+            score:mv.score,stepDanger:mvStepDanger,
             tier:mv.tier,verdict:mv.verdict,recommendedPrayer:mv.recommendedPrayer,
             seeingCount:mv.seeingCount,trappedCount:mv.trappedCount,
             seeing:mv.seeing,trapped:mv.trapped,
             snapshotMobs:mv.snapshotMobs,settledTick:mv.settledTick,
-            breakdown:mv.breakdown,warnings:mv.warnings
+            breakdown:mvBd,warnings:mv.warnings
           };
           let newSteps=[...baseSteps,stepObj];
-          let newPeak=Math.max(basePeak,mv.stepDanger);
-          let newFollowup=baseFollowup+mv.stepDanger;
+          let newPeak=Math.max(basePeak,mvStepDanger);
+          let newFollowup=baseFollowup+mvStepDanger;
           let newTicks=br.totalTicks+mv.moveTicks+adv.killTicks;
           let newMoves=br.totalMoves+1;
           let newDig=br.hasDigEvent||adv.dugMeleers.length>0;
