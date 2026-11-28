@@ -334,8 +334,8 @@ const sTwoBlobsOffTick = scoreWaveStartResult(
 assert(sTwoBlobsSynced.verdict === 'SYNCED BLOBS' && sTwoBlobsSynced.score <= sTwoBlobsOffTick.score - 10,
   'same-ticked 2 Blobs (' + sTwoBlobsSynced.score + ', ' + sTwoBlobsSynced.verdict + ') beat off-ticked 2 Blobs (' + sTwoBlobsOffTick.score + ')');
 const ob4Tile = wsSimulateTile(parseSpawnCode('OB4OX5B3R1OM2O'), {x:19,y:22}, fullRegion);
-assert(ob4Tile.verdict === 'SYNCED BLOBS' && ob4Tile.score === 31,
-  'OB4OX5B3R1OM2O @(19,22) recognizes both T+1 Blobs as SYNCED BLOBS (score=' + ob4Tile.score + ')');
+assert(ob4Tile.verdict === 'SYNCED BLOBS' && ob4Tile.score === 25,
+  'OB4OX5B3R1OM2O @(19,22) recognizes both T+1 Blobs as SYNCED BLOBS with no penalty for 2nd Blob out of range (score=' + ob4Tile.score + ')');
 
 // 22. Exact OSRS BFS shortest path around pillars (regression: (19,22) -> (12,25) in 7 tiles / 4t run, not 9 tiles / 5t)
 const spPath = wsComputePlayerPath(19, 22, 12, 25, fullRegion);
@@ -373,6 +373,8 @@ assert(lurePlan.steps[3] && lurePlan.steps[3].y <= 4 && !lurePlan.steps[3].seein
 const batKillSteps = lurePlan.steps.filter(s => s.killTarget && s.killTarget.type === 'bat');
 assert(batKillSteps.length === 2 && batKillSteps.every(s => s.killTarget.trappedTarget === true),
   'OX2M4Y3Y1OR5OB6 @(19,5) snipes both Bats from Bat safespot without taking Bat hits');
+assert(lurePlan.steps[3].score === 60 && batKillSteps.every(s => s.score === 18),
+  'OX2M4Y3Y1OR5OB6 @(19,5) does not penalize out-of-range Blob while hitting Ranger (60) or sniping trapped Bats (18)');
 
 globalThis.__tests = tests;
 `;

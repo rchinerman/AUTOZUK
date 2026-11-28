@@ -1655,7 +1655,7 @@ const DEFAULT_WAVE_START_WEIGHTS={
   secondaryMelee:{mager:55,blob:18,ranger:12},
   noHittableTarget:26,
   noHittableSeeingTarget:15,
-  outOfBowfaRangeExtra:6
+  outOfBowfaRangeExtra:0
 };
 const WAVE_START_WEIGHTS=JSON.parse(JSON.stringify(DEFAULT_WAVE_START_WEIGHTS));
 
@@ -2086,12 +2086,18 @@ function scoreWaveStartResult(seeing,trapped,playerPos,region){
         if(fixedStyles.size<=1&&blobs.length<=1&&!(fixedStyles.size===1&&blobs.length===1))verdict='OUT OF RANGE';
       }
     }else{
-      score+=W.noHittableSeeingTarget;
-      breakdown.push({label:'Cannot hit seeing mob with Bowfa (only trapped mob in range)',delta:W.noHittableSeeingTarget});
-      warnings.push('Seeing mob is beyond Bowfa range (10t) — only trapped mob(s) can be hit from here');
-      if(tier==='good')tier='ok';
+      let safeTrappedSnipe=(recommendedPrayer==='mage'||recommendedPrayer==='range'||recommendedPrayer==='melee'||(recommendedPrayer==='alt'&&nonBlobs.length===0&&offTickExtraBlobs===0));
+      let usefulTrapped=!hasSeeingMager||hittableTrapped.some(m=>m.type==='mager'||m.type==='meleer');
+      if(safeTrappedSnipe&&usefulTrapped){
+        breakdown.push({label:`Seeing mob out of Bowfa range — snipe ${hittableTrapped.length} trapped mob${hittableTrapped.length>1?'s':''}`,delta:0});
+      }else{
+        score+=W.noHittableSeeingTarget;
+        breakdown.push({label:'Cannot hit seeing mob with Bowfa (only trapped mob in range)',delta:W.noHittableSeeingTarget});
+        warnings.push('Seeing mob is beyond Bowfa range (10t) — only trapped mob(s) can be hit from here');
+        if(tier==='good')tier='ok';
+      }
     }
-  }else if(unhittableSeeing.length>0){
+  }else if(unhittableSeeing.length>0&&W.outOfBowfaRangeExtra>0){
     for(let m of unhittableSeeing){
       let d=distToMob(playerPos.x,playerPos.y,m);
       score+=W.outOfBowfaRangeExtra;
@@ -7263,7 +7269,7 @@ const WS_WEIGHT_GROUPS=[
       {path:['secondaryMelee','blob'],label:'Blob Melee Range (max 29)'},
       {path:['secondaryMelee','ranger'],label:'Ranger Melee Range (max 19)'},
       {path:['noHittableTarget'],label:'Cannot hit back w/ Bowfa'},
-      {path:['noHittableSeeingTarget'],label:'Only trapped mob in range'},
+      {path:['noHittableSeeingTarget'],label:'Only trapped mob in range (flick)'},
       {path:['thirdStylePenalty'],label:'3rd Style Added Penalty (+)'}
     ]
   }
