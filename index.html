@@ -16,8 +16,16 @@
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{background:var(--bg);color:var(--text);font-family:'Outfit',sans-serif;height:100vh;overflow:hidden}
 #appRoot{display:flex;flex-direction:column;height:100vh}
-.app-header{padding:10px 24px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--panel-border);background:var(--panel);height:44px;flex-shrink:0}
-.app-header h1{font-family:'JetBrains Mono',monospace;font-weight:800;font-size:20px;color:var(--accent);letter-spacing:4px}
+.app-header{padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--panel-border);background:var(--panel);height:46px;flex-shrink:0}
+.app-header h1{font-family:'JetBrains Mono',monospace;font-weight:800;font-size:19px;color:var(--accent);letter-spacing:4px}
+.mode-tabs{display:flex;align-items:stretch;gap:4px;height:100%}
+.mode-tabs [role="tab"]{position:relative;background:transparent;border:none;color:var(--text-dim);padding:0 14px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;letter-spacing:1.4px;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap;transition:color .15s}
+.mode-tabs [role="tab"]:hover{color:var(--text)}
+.mode-tabs [role="tab"]:focus-visible{outline:2px solid var(--accent);outline-offset:-3px;border-radius:4px}
+.mode-tabs [role="tab"][aria-selected="true"]{color:var(--accent)}
+.mode-tabs [role="tab"][aria-selected="true"]::after{content:"";position:absolute;inset:auto 0 0;border-block-end:3px solid var(--accent)}
+.header-spacer{width:96px;flex-shrink:0}
+@media(max-width:760px){.header-spacer{display:none}}
 .main-layout{display:flex;flex:1;min-height:0;overflow:hidden}
 .controls-panel{width:300px;min-width:300px;background:var(--panel);border-right:1px solid var(--panel-border);padding:14px;display:flex;flex-direction:column;gap:10px;overflow-y:auto;flex-shrink:0}
 .control-group{display:flex;flex-direction:column;gap:5px}
@@ -178,12 +186,59 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
 .legend-popup .legend-btn{background:var(--panel);border:1px solid var(--panel-border);color:var(--text-dim);padding:5px 14px;border-radius:6px;cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:600;letter-spacing:1px;transition:all .15s}
 .legend-popup .legend-btn:hover{border-color:var(--accent);color:var(--text)}
 .legend-popup .legend-content{background:var(--panel);border:1px solid var(--panel-border);border-radius:8px;padding:8px 12px;cursor:pointer;display:grid;grid-template-columns:1fr 1fr;gap:1px}
+/* ===== WAVE START MODE CSS ===== */
+.stationary-pill{display:inline-block;margin-left:6px;padding:1px 5px;border-radius:3px;background:#38d9a922;border:1px solid #38d9a966;color:#38d9a9;font-size:8px;font-weight:700;letter-spacing:.8px;vertical-align:middle}
+.ws-subtitle{font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim);line-height:1.45;margin-bottom:8px}
+.ws-option-row{display:flex;align-items:center;gap:7px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text);cursor:pointer;user-select:none;padding:4px 0}
+.ws-option-row input{accent-color:var(--accent);cursor:pointer}
+.ws-top-list{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.ws-top-item{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 7px;background:var(--bg);border:1px solid var(--panel-border);border-radius:5px;cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:10px;transition:border-color .12s,background .12s;text-align:left;width:100%;color:var(--text)}
+.ws-top-item:hover{border-color:var(--accent-dim);background:#ffffff06}
+.ws-top-item.active{border-color:var(--accent);background:#ff6b2b14}
+.ws-top-rank{font-weight:800;color:var(--accent);min-width:22px}
+.ws-top-tile{color:var(--text);font-weight:600}
+.ws-top-meta{margin-left:auto;font-size:9px;color:var(--text-dim)}
+.ws-badge{display:inline-block;padding:2px 6px;border-radius:4px;font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:800;letter-spacing:.8px;text-transform:uppercase}
+.ws-badge.safe{background:#1eb95026;color:#3ee374;border:1px solid #1eb95066}
+.ws-badge.good{background:#44cc4424;color:#66e066;border:1px solid #44cc4466}
+.ws-badge.ok{background:#ddcc2224;color:#f0dd44;border:1px solid #ddcc2266}
+.ws-badge.warn{background:#ff942226;color:#ffab4c;border:1px solid #ff942266}
+.ws-badge.bad{background:#ff3b3b26;color:#ff6666;border:1px solid #ff3b3b66}
+.ws-header-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.ws-prayer-box{display:flex;align-items:center;gap:8px;padding:7px 9px;background:var(--bg);border:1px solid var(--panel-border);border-radius:6px;margin-bottom:8px}
+.ws-prayer-box img{width:22px;height:22px;image-rendering:pixelated;flex-shrink:0}
+.ws-prayer-box .ws-pray-label{font-size:11px;font-weight:700;color:var(--text)}
+.ws-prayer-box .ws-pray-sub{font-size:9px;color:var(--text-dim)}
+.ws-view-bar{display:flex;gap:5px;margin:8px 0}
+.ws-view-bar .btn{flex:1;padding:6px 6px;font-size:9px;letter-spacing:.6px}
+.ws-view-bar .btn.active-view{background:var(--accent);color:#fff}
+.ws-section-title{font-family:'JetBrains Mono',monospace;font-size:9px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:1.3px;margin:10px 0 5px;display:flex;justify-content:space-between;align-items:center}
+.ws-mob-list{display:flex;flex-direction:column;gap:4px}
+.ws-mob-row{display:flex;align-items:center;gap:6px;padding:4px 6px;background:var(--bg);border:1px solid var(--panel-border);border-radius:5px;font-size:10px}
+.ws-mob-row.seeing{border-left:3px solid #ff5544}
+.ws-mob-row.trapped{border-left:3px solid #38d9a9;opacity:.85}
+.ws-mob-row .ws-mob-meta{margin-left:auto;font-size:9px;color:var(--text-dim);text-align:right}
+.ws-warning-list{display:flex;flex-direction:column;gap:4px;margin:8px 0}
+.ws-warning-item{padding:5px 7px;background:#ff882218;border:1px solid #ff882255;border-radius:5px;color:#ffb86b;font-size:9px;line-height:1.4}
+.ws-breakdown{background:var(--bg);border:1px solid var(--panel-border);border-radius:6px;padding:6px 8px;display:flex;flex-direction:column;gap:3px}
+.ws-breakdown-row{display:flex;justify-content:space-between;gap:8px;font-size:9px;color:var(--text-dim)}
+.ws-breakdown-row .delta{font-weight:700;color:var(--text);flex-shrink:0}
+.canvas-topbar{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;max-width:696px;padding:0 2px 4px 2px}
+.ws-canvas-pill{display:none;align-items:center;gap:6px;font-family:'JetBrains Mono',monospace;font-size:9px;color:var(--text-dim)}
+.ws-canvas-pill.show{display:flex}
+.ws-canvas-pill .btn{padding:3px 7px;font-size:9px;letter-spacing:.5px}
+.ws-canvas-pill .btn.active-view{background:var(--accent);color:#fff}
 </style>
 </head>
 <body>
 <div id="appRoot">
   <div class="app-header">
     <h1>AUTOZUK</h1>
+    <div class="mode-tabs" id="modeTablist" role="tablist" focusgroup="tablist nomemory" aria-label="Solver mode">
+      <button type="button" role="tab" id="tab-autozuk" aria-selected="true" focusgroupstart tabindex="0" onclick="setAppMode('autozuk')">AUTOZUK</button>
+      <button type="button" role="tab" id="tab-wavestart" aria-selected="false" tabindex="-1" onclick="setAppMode('wavestart')">WAVE START</button>
+    </div>
+    <div class="header-spacer" aria-hidden="true"></div>
   </div>
   <div class="main-layout">
     <div class="controls-panel">
@@ -209,7 +264,7 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
       </div>
       <!-- MANUAL SIMULATION -->
       <div class="autozuk-section">
-        <h3>MANUAL SIMULATION</h3>
+        <h3>MANUAL SIMULATION <span class="stationary-pill" id="stationaryBadge" style="display:none">STATIONARY</span></h3>
         <div class="tick-display" id="tickDisplay"><span>TICK</span><br>—</div>
         <div class="sim-controls">
           <button class="btn btn-secondary" id="btnStep" onclick="stepTick()">STEP</button>
@@ -222,39 +277,65 @@ canvas#grid{border:1px solid var(--panel-border);cursor:crosshair;image-renderin
           <span class="speed-label" id="speedLabel">10 t/s</span>
         </div>
       </div>
-      <!-- PHASE 2: AUTOZUK SOLVER -->
-      <div class="autozuk-section">
-        <h3>AUTOZUK SOLVER</h3>
-        <div class="loadout-row">
-          <div class="control-group">
-            <label>Loadout</label>
-            <select id="activeLoadoutSelect" onchange="changeLoadout(this.value)" style="background:var(--bg);border:1px solid var(--panel-border);color:var(--text);padding:6px 8px;border-radius:6px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;width:100%;cursor:pointer">
-              <option value="ayak" selected>Ayak</option>
-              <option value="bloodBarrage">Blood Barrage</option>
-            </select>
+      <!-- MODE PANEL 1: AUTOZUK SOLVER -->
+      <div id="panel-autozuk" role="tabpanel" aria-labelledby="tab-autozuk">
+        <div class="autozuk-section">
+          <h3>AUTOZUK SOLVER</h3>
+          <div class="loadout-row">
+            <div class="control-group">
+              <label>Loadout</label>
+              <select id="activeLoadoutSelect" onchange="changeLoadout(this.value)" style="background:var(--bg);border:1px solid var(--panel-border);color:var(--text);padding:6px 8px;border-radius:6px;font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;width:100%;cursor:pointer">
+                <option value="ayak" selected>Ayak</option>
+                <option value="bloodBarrage">Blood Barrage</option>
+              </select>
+            </div>
+            <button class="gear-wrench-btn" onclick="openEquipmentSelector()" title="Advanced gear options" aria-label="Advanced gear options">&#128295;</button>
           </div>
-          <button class="gear-wrench-btn" onclick="openEquipmentSelector()" title="Advanced gear options" aria-label="Advanced gear options">&#128295;</button>
+          <div class="control-group" style="margin-top:6px">
+            <label>Max Simulations / Tile</label>
+            <input type="number" id="maxSims" value="400" min="10" max="10000" style="font-size:12px;letter-spacing:0">
+          </div>
+          <div class="control-group" style="margin-top:6px">
+            <label>Max Ticks / Sim</label>
+            <input type="number" id="maxTicks" value="400" min="50" max="1000" style="font-size:12px;letter-spacing:0">
+          </div>
+          <button class="btn btn-primary" style="width:100%;margin-top:6px;padding:12px;font-size:13px;letter-spacing:2px" id="btnAutozuk" onclick="startAutozuk()">START AUTOZUK</button>
+          <div style="display:flex;gap:4px;margin-top:4px">
+            <button class="btn btn-secondary" style="flex:1;padding:8px;font-size:10px;letter-spacing:1px" onclick="resetAutozuk()">RESET</button>
+            <button class="btn btn-secondary" id="btnHideAZ" style="flex:1;padding:8px;font-size:10px;letter-spacing:1px" onclick="toggleHideAutozuk()">HIDE</button>
+          </div>
+          <div class="progress-bar"><div class="progress-bar-fill" id="progressFill"></div></div>
+          <div class="autozuk-status" id="autozukStatus"></div>
         </div>
-        <div class="control-group" style="margin-top:6px">
-          <label>Max Simulations / Tile</label>
-          <input type="number" id="maxSims" value="400" min="10" max="10000" style="font-size:12px;letter-spacing:0">
+      </div>
+      <!-- MODE PANEL 2: WAVE START (BOWFA SAFESPOT) -->
+      <div id="panel-wavestart" role="tabpanel" aria-labelledby="tab-wavestart" hidden="until-found">
+        <div class="autozuk-section">
+          <h3>WAVE START FINDER</h3>
+          <div class="ws-subtitle">Finds the safest stationary starting tile for Bowfa capes by simulating where mobs settle behind active pillars.</div>
+          <label class="ws-option-row">
+            <input type="checkbox" id="wsPillarOnly" checked>
+            <span>Sensible pillar tiles only</span>
+          </label>
+          <button class="btn btn-primary" style="width:100%;margin-top:6px;padding:12px;font-size:12px;letter-spacing:1.6px" id="btnWaveStart" onclick="runWaveStartFinder()">FIND START TILES</button>
+          <div style="display:flex;gap:4px;margin-top:4px">
+            <button class="btn btn-secondary" style="flex:1;padding:8px;font-size:10px;letter-spacing:1px" onclick="resetWaveStart()">RESET</button>
+            <button class="btn btn-secondary" id="btnHideWS" style="flex:1;padding:8px;font-size:10px;letter-spacing:1px" onclick="toggleHideWaveStart()">HIDE</button>
+          </div>
+          <div class="autozuk-status" id="waveStartStatus" style="margin-top:6px"></div>
+          <div id="waveStartTopList" class="ws-top-list"></div>
         </div>
-        <div class="control-group" style="margin-top:6px">
-          <label>Max Ticks / Sim</label>
-          <input type="number" id="maxTicks" value="400" min="50" max="1000" style="font-size:12px;letter-spacing:0">
-        </div>
-        <button class="btn btn-primary" style="width:100%;margin-top:6px;padding:12px;font-size:13px;letter-spacing:2px" id="btnAutozuk" onclick="startAutozuk()">START AUTOZUK</button>
-        <div style="display:flex;gap:4px;margin-top:4px">
-          <button class="btn btn-secondary" style="flex:1;padding:8px;font-size:10px;letter-spacing:1px" onclick="resetAutozuk()">RESET</button>
-          <button class="btn btn-secondary" id="btnHideAZ" style="flex:1;padding:8px;font-size:10px;letter-spacing:1px" onclick="toggleHideAutozuk()">HIDE</button>
-        </div>
-        <div class="progress-bar"><div class="progress-bar-fill" id="progressFill"></div></div>
-        <div class="autozuk-status" id="autozukStatus"></div>
       </div>
     </div>
     <div class="grid-area">
-      <div style="display:flex;justify-content:flex-end;padding:0 2px 4px 0">
-        <button class="btn btn-secondary" id="compassBtn" onclick="toggleCompass()" style="padding:4px 8px;font-size:11px;font-weight:800;letter-spacing:1px;min-width:28px" title="Camera facing direction">S</button>
+      <div class="canvas-topbar">
+        <div class="ws-canvas-pill" id="wsCanvasBar">
+          <span id="wsCanvasLabel">Snapshot:</span>
+          <button type="button" class="btn btn-secondary active-view" id="wsBtnSettled" onclick="setWaveStartView('settled')">SETTLED</button>
+          <button type="button" class="btn btn-secondary" id="wsBtnInitial" onclick="setWaveStartView('initial')">INITIAL</button>
+          <button type="button" class="btn btn-secondary" onclick="watchWaveStartMovement()" title="Animate mobs walking to settled positions">▶ WATCH</button>
+        </div>
+        <button class="btn btn-secondary" id="compassBtn" onclick="toggleCompass()" style="margin-left:auto;padding:4px 8px;font-size:11px;font-weight:800;letter-spacing:1px;min-width:28px" title="Camera facing direction">S</button>
       </div>
       <canvas id="grid" width="580" height="600"></canvas>
       <!-- Prayer sequence icons below grid -->
@@ -1312,6 +1393,407 @@ function playerBFS(sx,sy,tx,ty,region){
   else if(dy!==0&&!bl[(nx<<6)|ny])return{x:nx,y:ny};
   return null;
 }
+
+// =====================================================
+// WAVE START (BOWFA SAFESPOT) ENGINE
+// =====================================================
+const WAVE_START_BOWFA_RANGE=10;
+const WAVE_START_MAX_TICKS=45;
+const WAVE_START_WEIGHTS={
+  singleBase:{mager:5,bat:7,meleer:8,ranger:9,blob:15},
+  extraSameStyle:{mager:4,ranger:4,meleer:4,bat:3},
+  extraBlobOnly:12,
+  trappedMagerRespawn:{ranger:4,meleer:3,bat:4,blob:3},
+  trappedMeleerDigWithMager:18,
+  trappedMeleerDigWithRanger:5,
+  blobPlusFixedBase:{bat:38,meleer:45,ranger:48,mager:52},
+  extraBlobPenalty:14,
+  conflictPairOffTick:{
+    'bat+mager':32,
+    'bat+meleer':34,
+    'meleer+ranger':54,
+    'mager+meleer':58,
+    'mager+ranger':60
+  },
+  conflictPairSameTickBonus:18,
+  conflictPair3t4tBonus:6,
+  thirdStylePenalty:28,
+  extraConflictMobPenalty:14,
+  secondaryMelee:{mager:15,blob:10,ranger:8},
+  outOfBowfaRange:5
+};
+const WAVE_START_MOB_NAMES={
+  mager:'Mager',ranger:'Ranger',meleer:'Meleer',blob:'Blob',bat:'Bat',
+  nibbler:'Nibbler',blobletMage:'Bloblet-M',blobletRange:'Bloblet-R',blobletMelee:'Bloblet-X'
+};
+
+function wsMinPillarDist(x,y,pillars){
+  if(!pillars||!pillars.length)return 99;
+  let best=99;
+  for(let p of pillars){
+    let cx=Math.max(p.x,Math.min(p.x+p.size-1,x));
+    let cy=Math.max(p.y-p.size+1,Math.min(p.y,y));
+    let d=chebyshev(x,y,cx,cy);
+    if(d<best)best=d;
+  }
+  return best;
+}
+
+function wsIsSensibleTile(x,y,region){
+  let pillars=region.pillars;
+  if(!pillars||!pillars.length)return true;
+  for(let p of pillars){
+    let cx=Math.max(p.x,Math.min(p.x+p.size-1,x));
+    let cy=Math.max(p.y-p.size+1,Math.min(p.y,y));
+    let d=chebyshev(x,y,cx,cy);
+    if(d<=3)return true;
+    // Cardinal shadow lanes behind pillars (e.g., north/south wall behind N/S pillar)
+    let inXSpan=(x>=p.x&&x<=p.x+p.size-1);
+    let inYSpan=(y>=p.y-p.size+1&&y<=p.y);
+    if((inXSpan||inYSpan)&&d<=6)return true;
+  }
+  return false;
+}
+
+function wsBuildInitialMobs(parsed){
+  let mobs=[],idCounter=0;
+  for(let spawn of parsed.spawns){
+    if(spawn.type==='nothing')continue;
+    let m=hlCreateMob(spawn.type,spawn.x,spawn.y,idCounter++);
+    m.infNum=spawn.infNum||0;
+    m.startX=spawn.x;
+    m.startY=spawn.y;
+    m.firstSightTick=null;
+    mobs.push(m);
+  }
+  if(parsed.hasIndexInfo)mobs.sort((a,b)=>b.infNum-a.infNum);
+  return mobs;
+}
+
+function wsGetCandidateTiles(region,initialMobs,includeAll){
+  let tiles=[],bl=region.blocked;
+  for(let y=ARENA_Y_MIN;y<=ARENA_Y_MAX;y++){
+    for(let x=ARENA_X_MIN;x<=ARENA_X_MAX;x++){
+      if(bl[(x<<6)|y])continue;
+      let underMob=false;
+      for(let m of initialMobs){if(collisionMath(m.x,m.y,m.size,x,y,1)){underMob=true;break}}
+      if(underMob)continue;
+      if(!includeAll&&!wsIsSensibleTile(x,y,region))continue;
+      tiles.push({x,y});
+    }
+  }
+  return tiles;
+}
+
+function wsMoveMobStep(mob,player,region,mobs){
+  mob.hadLOS=mob.hasLOS;
+  mob.hasLOS=mobHasLOS(region,mob,player);
+  if(mob.hasLOS)return false;
+  let prevX=mob.x,prevY=mob.y;
+  let dx=mob.x+Math.sign(player.x-mob.x);
+  let dy=mob.y+Math.sign(player.y-mob.y);
+  // Match OSRS NPC movement: avoid stepping onto the player's tile
+  if(collisionMath(dx,dy,mob.size,player.x,player.y,1))dy=mob.y;
+  let xOff=dx-mob.x,yOff=mob.y-dy;
+  let both=hlCanMove(mob,xOff,yOff,region,mobs);
+  let canX=false,canY=false;
+  if(!both){
+    if(xOff!==0)canX=hlCanMove(mob,xOff,0,region,mobs);
+    if(!canX&&yOff!==0)canY=hlCanMove(mob,0,yOff,region,mobs);
+  }
+  if(both){mob.x=dx;mob.y=dy}else if(canX){mob.x=dx}else if(canY){mob.y=dy}
+  return mob.x!==prevX||mob.y!==prevY;
+}
+
+function scoreWaveStartResult(seeing,trapped,playerPos,region){
+  let W=WAVE_START_WEIGHTS;
+  let breakdown=[],warnings=[];
+  let score=0;
+  let hasTrappedMager=trapped.some(m=>m.type==='mager');
+  let hasTrappedMeleer=trapped.some(m=>m.type==='meleer');
+  let minPillarDist=wsMinPillarDist(playerPos.x,playerPos.y,region.pillars);
+
+  if(seeing.length===0){
+    breakdown.push({label:'0 mobs have line of sight (full safespot)',delta:0});
+    return{
+      score:0,tier:'safe',verdict:'FULL SAFESPOT',recommendedPrayer:'none',
+      sameTickConflict:false,distinctStyleCount:0,earliestSightTick:Infinity,
+      minPillarDist,breakdown,warnings
+    };
+  }
+
+  let blobs=seeing.filter(m=>m.type==='blob');
+  let nonBlobs=seeing.filter(m=>m.type!=='blob');
+  let fixedStyles=new Set();
+  for(let m of nonBlobs)fixedStyles.add(m.style);
+  let distinctStyleCount=fixedStyles.size+(blobs.length>0?1:0);
+  let earliestSightTick=seeing.reduce((min,m)=>Math.min(min,m.firstSightTick??99),99);
+  let hasSeeingMager=seeing.some(m=>m.type==='mager');
+  let hasSeeingRanger=seeing.some(m=>m.type==='ranger');
+  let tier='good',verdict='SINGLE PRAYER',recommendedPrayer='mage',sameTickConflict=false;
+
+  if(fixedStyles.size===1&&blobs.length===0){
+    let style=[...fixedStyles][0];
+    recommendedPrayer=style==='magic'?'mage':style==='range'?'range':'melee';
+    let sorted=nonBlobs.slice().sort((a,b)=>(W.singleBase[b.type]||10)-(W.singleBase[a.type]||10));
+    let primary=sorted[0];
+    let base=W.singleBase[primary.type]??10;
+    score+=base;
+    breakdown.push({label:`1 ${WAVE_START_MOB_NAMES[primary.type]} (camp ${recommendedPrayer})`,delta:base});
+    for(let i=1;i<sorted.length;i++){
+      let extra=W.extraSameStyle[sorted[i].type]??4;
+      score+=extra;
+      breakdown.push({label:`Additional ${WAVE_START_MOB_NAMES[sorted[i].type]} (same prayer)`,delta:extra});
+    }
+    tier=score<=12?'good':'ok';
+    verdict=sorted.length===1?`1 ${WAVE_START_MOB_NAMES[primary.type].toUpperCase()}`:'SINGLE PRAYER';
+  }else if(fixedStyles.size===0&&blobs.length>0){
+    recommendedPrayer='alt';
+    let base=W.singleBase.blob;
+    score+=base;
+    breakdown.push({label:'1 Blob (changing style — 1t/2t alt)',delta:base});
+    if(blobs.length>1){
+      let extra=(blobs.length-1)*W.extraBlobOnly;
+      score+=extra;
+      breakdown.push({label:`${blobs.length-1} additional Blob${blobs.length>2?'s':''}`,delta:extra});
+    }
+    tier=blobs.length===1?'ok':'warn';
+    verdict=blobs.length===1?'SOLO BLOB':'MULTI BLOB';
+  }else if(fixedStyles.size===1&&blobs.length>0){
+    recommendedPrayer='alt';
+    let priority={mager:4,ranger:3,meleer:2,bat:1};
+    let sorted=nonBlobs.slice().sort((a,b)=>(priority[b.type]||0)-(priority[a.type]||0));
+    let primary=sorted[0];
+    let base=W.blobPlusFixedBase[primary.type]??48;
+    score+=base;
+    breakdown.push({label:`Blob + ${WAVE_START_MOB_NAMES[primary.type]} (blob adapts style)`,delta:base});
+    for(let i=1;i<sorted.length;i++){
+      let extra=W.extraSameStyle[sorted[i].type]??4;
+      score+=extra;
+      breakdown.push({label:`Additional ${WAVE_START_MOB_NAMES[sorted[i].type]}`,delta:extra});
+    }
+    if(blobs.length>1){
+      let extra=(blobs.length-1)*W.extraBlobPenalty;
+      score+=extra;
+      breakdown.push({label:`${blobs.length-1} additional Blob${blobs.length>2?'s':''}`,delta:extra});
+    }
+    tier='warn';
+    verdict='BLOB MIX';
+    warnings.push('Blob changes attack style against your overhead prayer');
+  }else{
+    // 2 or 3 conflicting fixed styles
+    recommendedPrayer='flick';
+    let byStyle={};
+    let rank={mager:4,ranger:3,meleer:2,bat:1};
+    for(let m of nonBlobs){
+      if(!byStyle[m.style]||(rank[m.type]||0)>(rank[byStyle[m.style].type]||0))byStyle[m.style]=m;
+    }
+    let reps=Object.values(byStyle);
+    let hasSameTick4t=false,has3t4t=false;
+    for(let i=0;i<nonBlobs.length;i++){
+      for(let j=i+1;j<nonBlobs.length;j++){
+        let a=nonBlobs[i],b=nonBlobs[j];
+        if(a.style===b.style)continue;
+        if(a.atkSpeed===4&&b.atkSpeed===4){
+          if((a.firstSightTick%4)===(b.firstSightTick%4))hasSameTick4t=true;
+        }else if((a.atkSpeed===3&&b.atkSpeed===4)||(a.atkSpeed===4&&b.atkSpeed===3)){
+          has3t4t=true;
+        }
+      }
+    }
+    sameTickConflict=hasSameTick4t;
+    if(fixedStyles.size===2){
+      let pairKey=[reps[0].type,reps[1].type].sort().join('+');
+      let base=W.conflictPairOffTick[pairKey]??58;
+      score+=base;
+      breakdown.push({label:`${WAVE_START_MOB_NAMES[reps[0].type]} + ${WAVE_START_MOB_NAMES[reps[1].type]} (2 styles)`,delta:base});
+      if(hasSameTick4t){
+        score+=W.conflictPairSameTickBonus;
+        breakdown.push({label:'Same-ticked 4t threats (cannot flick both)',delta:W.conflictPairSameTickBonus});
+        warnings.push('Conflicting 4-tick mobs attack on the same tick');
+      }else if(has3t4t){
+        score+=W.conflictPair3t4tBonus;
+        breakdown.push({label:'3t Bat + 4t mob cycle clash',delta:W.conflictPair3t4tBonus});
+      }
+      if(nonBlobs.length>2){
+        let extra=0;
+        for(let m of nonBlobs){
+          if(m===reps[0]||m===reps[1])continue;
+          extra+=(m.type==='bat'?6:W.extraConflictMobPenalty);
+        }
+        score+=extra;
+        breakdown.push({label:`${nonBlobs.length-2} additional seeing mob${nonBlobs.length>3?'s':''}`,delta:extra});
+      }
+      tier=hasSameTick4t?'bad':(pairKey==='bat+mager'||pairKey==='bat+meleer'?'warn':'bad');
+      verdict=hasSameTick4t?'SAME-TICKED':(pairKey==='bat+mager'||pairKey==='bat+meleer'?'2 STYLES (BAT)':'OFF-TICK FLICK');
+    }else{
+      let base=(W.conflictPairOffTick['mager+ranger']||60)+W.thirdStylePenalty;
+      score+=base;
+      breakdown.push({label:'All 3 combat styles seeing you',delta:base});
+      if(hasSameTick4t){
+        score+=W.conflictPairSameTickBonus;
+        breakdown.push({label:'Same-ticked 4t threats',delta:W.conflictPairSameTickBonus});
+        warnings.push('Multiple 4-tick styles attack on the same tick');
+      }
+      if(nonBlobs.length>3){
+        let extra=(nonBlobs.length-3)*W.extraConflictMobPenalty;
+        score+=extra;
+        breakdown.push({label:`${nonBlobs.length-3} additional seeing mob${nonBlobs.length>4?'s':''}`,delta:extra});
+      }
+      tier='bad';
+      verdict='3 STYLES';
+      recommendedPrayer='danger';
+    }
+    if(blobs.length>0){
+      let blobAdd=blobs.length*W.extraBlobPenalty;
+      score+=blobAdd;
+      breakdown.push({label:`+${blobs.length} Blob${blobs.length>1?'s':''} on top of multi-style`,delta:blobAdd});
+      tier='bad';
+      if(!hasSameTick4t)verdict='HEAVY MULTI';
+      recommendedPrayer='danger';
+    }
+  }
+
+  // Contextual Bowfa-beginner modifiers
+  if(hasTrappedMager&&!hasSeeingMager){
+    let respawnPen=0;
+    for(let m of seeing)respawnPen=Math.max(respawnPen,W.trappedMagerRespawn[m.type]||0);
+    if(respawnPen>0){
+      score+=respawnPen;
+      breakdown.push({label:'Trapped Mager can respawn killed mob later',delta:respawnPen});
+    }
+  }
+  if(hasTrappedMeleer){
+    if(hasSeeingMager){
+      score+=W.trappedMeleerDigWithMager;
+      breakdown.push({label:'Trapped Meleer likely digs before Mager dies',delta:W.trappedMeleerDigWithMager});
+      warnings.push('Trapped Meleer will likely dig before Bowfa finishes the Mager');
+      if(tier==='good')tier='ok';
+    }else if(hasSeeingRanger){
+      score+=W.trappedMeleerDigWithRanger;
+      breakdown.push({label:'Trapped Meleer dig timer while killing Ranger',delta:W.trappedMeleerDigWithRanger});
+    }
+  }
+  for(let m of seeing){
+    if(canUseSecondaryMelee(m,playerPos)&&W.secondaryMelee[m.type]){
+      let pen=W.secondaryMelee[m.type];
+      score+=pen;
+      breakdown.push({label:`${WAVE_START_MOB_NAMES[m.type]} in melee distance (melee risk)`,delta:pen});
+      warnings.push(`${WAVE_START_MOB_NAMES[m.type]} can melee you from 1 tile away`);
+    }
+    let d=distToMob(playerPos.x,playerPos.y,m);
+    if(d>WAVE_START_BOWFA_RANGE){
+      score+=W.outOfBowfaRange;
+      breakdown.push({label:`${WAVE_START_MOB_NAMES[m.type]} out of Bowfa range (${d}t > 10t)`,delta:W.outOfBowfaRange});
+      warnings.push(`${WAVE_START_MOB_NAMES[m.type]} is beyond Bowfa's 10-tile range`);
+    }
+  }
+
+  return{
+    score,tier,verdict,recommendedPrayer,sameTickConflict,
+    distinctStyleCount,earliestSightTick,minPillarDist,breakdown,
+    warnings:[...new Set(warnings)]
+  };
+}
+
+function wsCompareResults(a,b){
+  if(!b)return -1;
+  if(!a)return 1;
+  if(a.score!==b.score)return a.score-b.score;
+  if(a.seeingCount!==b.seeingCount)return a.seeingCount-b.seeingCount;
+  if(a.distinctStyleCount!==b.distinctStyleCount)return a.distinctStyleCount-b.distinctStyleCount;
+  if(a.earliestSightTick!==b.earliestSightTick)return b.earliestSightTick-a.earliestSightTick;
+  if(a.minPillarDist!==b.minPillarDist)return a.minPillarDist-b.minPillarDist;
+  if(a.y!==b.y)return a.y-b.y;
+  return a.x-b.x;
+}
+
+function wsSimulateTile(parsed,playerPos,region){
+  let mobs=wsBuildInitialMobs(parsed);
+  let player={x:playerPos.x,y:playerPos.y,size:1};
+  let idleTicks=0,tick=0;
+  for(let t=1;t<=WAVE_START_MAX_TICKS;t++){
+    tick=t;
+    let movedAny=false;
+    for(let mob of mobs){
+      if(wsMoveMobStep(mob,player,region,mobs))movedAny=true;
+    }
+    // Check LOS after movement (matches live-game tick order where attack checks LOS after move)
+    for(let mob of mobs){
+      mob.hasLOS=mobHasLOS(region,mob,player);
+      if(mob.hasLOS&&mob.firstSightTick===null)mob.firstSightTick=t;
+    }
+    if(!movedAny){
+      idleTicks++;
+      if(idleTicks>=2)break;
+    }else{
+      idleTicks=0;
+    }
+  }
+  let settledTick=Math.max(0,tick-idleTicks);
+  let seeing=[],trapped=[],snapshotMobs=[];
+  for(let m of mobs){
+    let hasLOS=mobHasLOS(region,m,player);
+    let dist=distToMob(player.x,player.y,m);
+    let inBowfaRange=dist<=WAVE_START_BOWFA_RANGE;
+    let secondaryMelee=hasLOS&&canUseSecondaryMelee(m,player);
+    let snap={
+      id:m.id,type:m.type,letter:MOB_DEFS[m.type].letter,color:MOB_DEFS[m.type].color,
+      size:m.size,style:m.style,atkSpeed:m.atkSpeed,
+      x:m.x,y:m.y,startX:m.startX,startY:m.startY,
+      hasLOS,firstSightTick:m.firstSightTick,dist,inBowfaRange,secondaryMelee
+    };
+    snapshotMobs.push(snap);
+    if(hasLOS)seeing.push(snap);else trapped.push(snap);
+  }
+  // Sort seeing by earliest sight tick then type priority
+  const typeOrder={mager:0,ranger:1,meleer:2,blob:3,bat:4};
+  seeing.sort((a,b)=>(a.firstSightTick??99)-(b.firstSightTick??99)||(typeOrder[a.type]??9)-(typeOrder[b.type]??9));
+  trapped.sort((a,b)=>(typeOrder[a.type]??9)-(typeOrder[b.type]??9));
+
+  let evalRes=scoreWaveStartResult(seeing,trapped,player,region);
+  return{
+    x:player.x,y:player.y,
+    settledTick,
+    seeingCount:seeing.length,
+    trappedCount:trapped.length,
+    seeing,trapped,snapshotMobs,
+    score:evalRes.score,
+    tier:evalRes.tier,
+    verdict:evalRes.verdict,
+    recommendedPrayer:evalRes.recommendedPrayer,
+    sameTickConflict:evalRes.sameTickConflict,
+    distinctStyleCount:evalRes.distinctStyleCount,
+    earliestSightTick:evalRes.earliestSightTick,
+    minPillarDist:evalRes.minPillarDist,
+    breakdown:evalRes.breakdown,
+    warnings:evalRes.warnings
+  };
+}
+
+function solveWaveStart(spawnCode,pillarConfig,options){
+  let parsed=parseSpawnCode(spawnCode);
+  if(parsed.error)return{error:parsed.error};
+  let includeAll=!!(options&&options.includeAll);
+  let resolvedPillars=effectivePillarConfig(parsed,pillarConfig);
+  let region=createRegion(resolvedPillars);
+  let initialMobs=wsBuildInitialMobs(parsed);
+  let tiles=wsGetCandidateTiles(region,initialMobs,includeAll);
+  let results={},ranked=[];
+  for(let tile of tiles){
+    let res=wsSimulateTile(parsed,tile,region);
+    results[`${tile.x},${tile.y}`]=res;
+    ranked.push(res);
+  }
+  ranked.sort(wsCompareResults);
+  for(let i=0;i<ranked.length;i++)ranked[i].rank=i+1;
+  return{
+    results,ranked,
+    best:ranked[0]||null,
+    evaluatedCount:tiles.length,
+    resolvedPillars
+  };
+}
 </script>
 <script id="autozuk-worker" type="text/worker-source">
 // === AUTOZUK Worker ===
@@ -1821,6 +2303,14 @@ let selectedTile=null, excludedTiles=new Set();
 let activePrayerSeq=null; // 4-slot prayer sequence for tick grid display
 let solverPreviewState=null;
 let facingSouth=true;
+
+// ===== WAVE START MODE STATE =====
+let appMode='autozuk'; // 'autozuk' | 'wavestart'
+let waveStartMode=false, waveStartHidden=false;
+let waveStartResults={}, waveStartRanked=[];
+let waveStartSelected=null, waveStartAdhocResult=null;
+let waveStartView='settled'; // 'settled' | 'initial'
+let waveStartWatchStopTick=null;
 const FLOOR_RAW='311d25,2f1c24,301b22,311c24,311c22,301a20,301a1f,311b20,301b20,301b20,301c21,301c21,301c23,301c23,301c23,301c23,2f1c23,2e1b22,301d23,301c22,321e24,2c171d,311b21,311b21,321c23,321c23,311c22,301c21,2f1c23|2e1b23,2e1b23,2e1b22,311c23,311c22,301b21,311b20,311c21,311b20,311c21,311c22,311d23,301d24,311d24,311d24,311d24,321f26,301c23,2d1a20,2d1a20,321d23,301c21,321d23,311c22,311c22,311c22,301c21,301c21,2f1c23|2d1b23,301d25,301e24,301c23,2f1c21,301c21,311d21,311d21,321e23,321e23,331e23,331f24,332025,332026,332026,332026,342229,332127,301e23,311e24,311d23,311e24,311c22,311c22,301c21,301c21,301c21,301c21,2f1c23|2c1b23,2e1d25,2f1e25,2e1c22,2d1b20,301c22,321f23,331e23,352125,352125,362226,372227,362327,372428,372428,362429,342328,332329,342429,352328,301e23,301d23,2c181e,301b21,301b21,301b21,301c21,301c21,301c23|2c1b23,2d1d24,2d1d24,2c1b21,2d1c21,311e24,342125,352226,362327,372426,382529,39262a,39272a,3a272b,39282b,38282b,3b2b2f,322327,332327,332327,36252a,37252a,321e24,342127,301c21,301c21,301c21,301c21,301c21|2f2027,2e1e26,2d1e25,2f1f25,302025,312124,332225,362326,382628,392728,3b2829,3c2a2b,3d2b2b,3d2b2c,3d2b2c,3c2c2d,36282a,1d1014,1a0c14,1c0d14,302024,332327,2e1c21,2f1c21,301d23,311d23,311c22,301c21,301c21|291b22,26181f,281a20,302126,342429,342327,342326,382628,3c2a2b,3d2c2b,3e2d2c,402f2e,41302e,41302e,41302e,3f312f,3e3232,1a0d14,160b14,180b14,38292c,3b2b2e,36262a,362329,321e24,311e24,301d23,2f1c21,2e1b21|1a0d14,170b14,1d1016,2b1d22,34262a,362629,382829,3c2c2c,3f2e2d,402f2d,42312e,433230,443430,443430,443430,433431,403432,170d14,170c14,180c14,3b2d2f,38292c,362529,342429,322025,321e24,301d23,2f1c21,2e1b21|180b14,160b14,1a0c14,302326,36272a,392a2c,372727,3e2e2e,40312e,42332f,443630,463731,483932,493b34,493a32,473a32,453a34,423834,413532,3e3330,3e302f,3b2c2d,38282b,362529,352328,332126,311e24,2f1c21,2e1b21|190b14,180b14,1c0f14,2e2125,362729,3b2c2d,3c2c2b,433330,443430,463730,493a32,4a3c33,4c3e35,4d4035,4d4035,4b3e35,483e35,463c35,443933,423632,413330,3e2f2f,3b2b2c,38272a,362428,342227,321e24,301c22,2f1c21|2f2026,2f2026,302126,38292c,3a2b2c,3d2e2e,3e2e2c,43332f,483932,4a3c33,4d4035,4f4236,514438,524639,524639,514537,4d4337,4b4136,493e35,463a32,443731,413230,3d2d2e,3c2a2c,38262a,362327,332025,311d23,301c22|312128,322329,35252a,39292c,3b2b2c,3f302d,43332f,473831,4b3d34,4e3f34,514437,534739,554a3a,574c3b,574c3b,554b3a,524839,504637,4c4235,4a3d34,473931,433430,41302e,3d2c2c,3b282b,382529,342127,321e24,301d23|2d1c23,312125,362629,382829,3c2c2c,42312e,483732,4a3b33,4d3f35,514336,54483a,584c3b,5a4f3c,5b523e,5b523e,59503c,574d3a,554939,514637,4d4133,4a3c32,473630,42312f,3f2d2d,3c292b,39272b,362228,321f25,301e23|332126,352528,3c2b2e,3c2a2c,402f2e,42312d,483831,4a3a31,504236,544639,584c3b,5c513e,5e5440,5f5740,5f5740,5d553f,5d523d,5a4e3b,554938,514336,4d3e32,493931,44332f,412f2f,3d2a2c,3a272b,362327,332025,311e24|311e24,322024,39272a,3a2829,412f2e,42302c,493932,4c3c32,524437,56493a,5a4e3c,5e533f,605741,635a43,625a42,605841,5f553e,5d513c,584c39,544535,4f3f33,4a3931,46342f,42302f,3d2b2c,3b282b,362327,332025,311f25|362329,362327,3c292c,3b292a,43312f,41312c,4a3933,4c3d33,524437,564a39,5b503d,5e5540,625943,645c44,635d44,625a42,605640,5e513d,594c3a,544636,4f3f33,4a3a31,45342f,42312e,3d2b2c,3b282a,362327,332025,321e25|342125,362327,39272a,3d2b2c,402f2e,433431,483934,4b3e34,53463a,534838,5c5140,5e5541,625943,625a42,645e45,635b44,605542,5d513f,584c3b,534638,4e3f34,493a32,44352f,42312e,3d2c2b,3a282a,362327,332024,321e24|332125,362326,38272a,3c2b2b,3e2e2e,433330,473933,4a3d35,504439,55493c,564c3c,5f5543,5d5440,675e48,615a42,5f5741,5f5442,5c5040,574a3c,524638,4d4035,483b32,44352f,41322f,3d2c2b,3a282a,362327,332024,331e24|322024,352226,382629,3b292a,3e2e2d,42322f,463833,493c34,4f4239,54483c,554b3c,5d5342,5a523f,605744,5d543f,5e5540,5c5140,594d3d,55483a,504337,4c3e35,483932,433430,40312e,3c2b2a,39282a,362327,332024,321e24|322024,342225,372629,3b292a,3d2d2c,41312f,463632,483934,4d3f37,4f4337,564a3d,574c3d,5b5141,544c3a,584f3c,5c5240,584c3c,55493b,514437,4d4035,4a3b34,463730,41322e,3e2f2c,3b292a,392729,362326,322024,321d23|321f23,342125,362527,39282a,3c2b2b,3f2f2e,433431,463833,463830,4d4138,4f4239,4e4437,564c3d,5b5142,574d3e,53493a,53473a,514438,4e4036,4a3c33,473831,43342f,41302d,3e2d2b,3a2829,372627,342225,321f23,301d23|311e23,332024,352326,382628,3a282a,3e2c2d,41312f,433431,483a35,493c34,221514,170b14,1c0f14,4c4136,51463a,53473b,4f4237,4d4035,4a3c33,483931,453630,42322e,3f2e2c,3c2b2a,382628,362427,332024,311d23,301c23|301d21,321f23,342125,362326,382628,3b292a,3e2e2d,41312f,423330,463833,1a0b14,160b14,180b14,50433b,4a3e35,493d34,4a3d34,493b33,473831,443630,43322e,402f2c,3c2b2a,392829,372427,342226,321f23,301c22,2f1c23|2f1c20,311e22,332024,352226,362527,39282a,3c2c2c,3e2e2e,413130,423230,1c0d14,1a0b14,1e1014,483b35,443730,483934,473831,463730,43342f,41322e,402f2c,3d2c2a,392829,372527,362327,332125,311e24,2f1c21,2e1b22|301d21,301d21,311e22,332024,352326,382628,3b292b,3c2b2b,3d2d2e,3e2e2e,413130,423331,433431,433431,433431,423430,42332f,43322e,41302e,3f2e2c,3c2b2a,392829,382527,372427,332024,321e24,301d24,2f1c23,2e1b22|2f1c21,2f1c20,301d21,321f23,332125,362527,38272a,39282a,3b2b2c,3c2c2c,3d2d2e,3f2f2f,403030,3f312f,3f312f,3f302e,402f2d,3f2e2c,3e2d2c,3c2b2a,392829,372627,362326,342226,321e24,311e24,301d24,2f1c23,2e1b22|2e1b22,2e1b21,2f1c21,301d23,321e24,332125,352327,362527,382629,392729,3b292b,3b2b2c,3c2c2d,3c2c2c,3c2c2c,3c2c2c,3c2b2b,3c2a2a,3b2829,392629,372528,352226,332125,321f25,301d23,301d24,301c24,2f1c24,2f1c23|2e1b22,2e1b22,2e1b22,2f1c21,301d23,311e24,322025,322024,352327,362427,372629,382729,382829,38282a,382829,392729,392629,382628,372527,362327,342226,332025,321e24,311e25,2f1c23,2f1c23,2f1c24,2f1c24,2f1c23|2f1c24,2f1c23,2f1c23,2f1c23,301c23,301d23,311d23,311e23,332024,332124,342225,352326,362426,362426,362426,362426,362326,372226,362125,342025,322024,311e24,301d24,301c24,2e1b23,2e1b23,2f1c24,2f1c24,301c24|301c24,2f1c24,2f1c23,2f1c23,2f1c23,301c23,301c22,301d23,311e23,321f23,322023,322124,332123,332123,332123,332123,352125,342024,331f24,321e23,301d23,301c22,2f1c24,2e1b23,2f1c24,2f1c24,2f1c24,2f1c24,2f1c24'.split('|').map(r=>r.split(',').map(c=>'#'+c));
 function drawFlipText(t,x,y){if(facingSouth){ctx.save();ctx.translate(x,y);ctx.scale(-1,-1);ctx.fillText(t,0,0);ctx.restore()}else ctx.fillText(t,x,y)}
 function drawHealthBar(bx,byAbove,byBelow,bw,pct){
@@ -1974,18 +2464,21 @@ function initSim(spawnCode,playerPos,startTick=15){
   mobIdCounter=0;tickEvents=[];tickHits={};gridMobColumns=[];
   let parsed=parseSpawnCode(spawnCode);
   if(parsed.error){setStatus(parsed.error,'error');return null}
-  let dynamicPillars=parsed.hasPillarHp,resolvedPillars=effectivePillarConfig(parsed,pillars);
-  let region=createRegion(resolvedPillars,pillarPercentConfig(parsed)),mobs=[],player=createPlayer(playerPos.x,playerPos.y),deadMobs=[];
+  let stationaryMode=(appMode==='wavestart');
+  let dynamicPillars=!stationaryMode&&parsed.hasPillarHp,resolvedPillars=effectivePillarConfig(parsed,pillars);
+  let region=createRegion(resolvedPillars,dynamicPillars?pillarPercentConfig(parsed):null),mobs=[],player=createPlayer(playerPos.x,playerPos.y),deadMobs=[];
+  if(stationaryMode)player.autoRetaliate=false;
   for(let spawn of parsed.spawns){if(spawn.type==='nothing')continue;let mob=createMob(spawn.type,spawn.x,spawn.y,mobIdCounter++);mob.aggroTarget='player';mob.infNum=spawn.infNum||0;mobs.push(mob)}
   // Sort by game index: higher infNum = lower game index = processed first
   if(parsed.hasIndexInfo)mobs.sort((a,b)=>b.infNum-a.infNum);
   // Legacy codes retain the old all-pillars-dead rule. HP-aware codes always include nibblers.
+  // Wave Start mode ignores nibblers completely.
   let allPillarsDead=!resolvedPillars.S&&!resolvedPillars.W&&!resolvedPillars.N;
-  if(dynamicPillars||allPillarsDead)spawnNibblers(mobs,region,(t,x,y,id)=>createMob(t,x,y,id),()=>mobIdCounter++);
-  if(dynamicPillars)assignNibblersToRandomPillar(mobs,region,Math.random);
+  if(!stationaryMode&&(dynamicPillars||allPillarsDead))spawnNibblers(mobs,region,(t,x,y,id)=>createMob(t,x,y,id),()=>mobIdCounter++);
+  if(!stationaryMode&&dynamicPillars)assignNibblersToRandomPillar(mobs,region,Math.random);
   for(let m of mobs)gridMobColumns.push({id:m.id,letter:m.letter,color:m.color,type:m.type});
   sortMobColumns();
-  return{region,mobs,player,tick:startTick,startTick,deadMobs,delayedBlobletSpawns:[],dynamicPillars};
+  return{region,mobs,player,tick:startTick,startTick,deadMobs,delayedBlobletSpawns:[],dynamicPillars,stationaryMode};
 }
 
 function markMobForProjectileRemoval(mob,tick){
@@ -2064,7 +2557,8 @@ function simulateTick(){
   // target for removal on the next tick, but it does not prevent this tick's attack.
   for(let mob of mobs){if(!mob.dead&&mob.dying<=0)processIncomingProjectiles(mob,t)}
   processPlayerProjectiles(player,t);
-  player.attackDelay--;movePlayer(player,region,mobs);playerAttackStep(player,mobs,region,t);
+  player.attackDelay--;
+  if(!sim.stationaryMode){movePlayer(player,region,mobs);playerAttackStep(player,mobs,region,t);}
   if(!autozukRunning)updateUI();
 }
 function processIncomingProjectiles(mob,tick){let rem=[];for(let p of mob.incomingProjectiles){p.delay--;if(p.delay<=0){if(mob.pendingRemovalTick===undefined){mob.hp-=p.damage;if(mob.hp<=0){markMobForProjectileRemoval(mob,tick)}}}else rem.push(p)}mob.incomingProjectiles=rem}
@@ -2143,7 +2637,7 @@ function moveMob(mob,player,region,mobs,simRef){
     dx=mob.x+Math.sign(dest.x-mob.x);dy=mob.y+Math.sign(dest.y-mob.y);
   }else{
     if(mob.hasLOS||mob.frozen>0)return;
-    if(mob.hasDig&&!mob.hasLOS&&!mob.digTimer){if((mob.attackDelay<=-38&&Math.random()<0.1)||mob.attackDelay<=-50){startDig(mob,player,region);return}}
+    if(!simRef.stationaryMode&&mob.hasDig&&!mob.hasLOS&&!mob.digTimer){if((mob.attackDelay<=-38&&Math.random()<0.1)||mob.attackDelay<=-50){startDig(mob,player,region);return}}
     dx=mob.x+Math.sign(player.x-mob.x);dy=mob.y+Math.sign(player.y-mob.y);
     if(collisionMath(mob.x,mob.y,mob.size,player.x,player.y,1)){if(Math.random()<0.5){dy=mob.y;dx=mob.x+(Math.random()<0.5?1:-1)}else{dx=mob.x;dy=mob.y+(Math.random()<0.5?1:-1)}}
     else if(collisionMath(dx,dy,mob.size,player.x,player.y,1)){dy=mob.y}
@@ -2411,6 +2905,7 @@ function toggleLegend(){
 }
 function updatePrayerStrip(){
   let strip=document.getElementById('prayerStrip');
+  if(appMode!=='autozuk'){strip.style.display='none';return}
   let seq=activePrayerSeq;
   if(!seq&&playerPlacement){let pk=`${playerPlacement.x},${playerPlacement.y}`;if(autozukResults[pk])seq=autozukResults[pk].prayer}
   if(!seq){strip.style.display='none';return}
@@ -2438,8 +2933,8 @@ function render(){
   for(let x=0;x<=ARENA_W;x++){ctx.beginPath();ctx.moveTo(x*TILE_SIZE,0);ctx.lineTo(x*TILE_SIZE,ARENA_H*TILE_SIZE);ctx.stroke()}
   for(let y=0;y<=ARENA_H;y++){ctx.beginPath();ctx.moveTo(0,y*TILE_SIZE);ctx.lineTo(ARENA_W*TILE_SIZE,y*TILE_SIZE);ctx.stroke()}
 
-  // Phase 2: heatmap overlay
-  if(autozukMode&&!autozukHidden){
+  // Phase 2: heatmap overlay (AUTOZUK mode)
+  if(appMode==='autozuk'&&autozukMode&&!autozukHidden){
     for(let x=ARENA_X_MIN;x<=ARENA_X_MAX;x++){for(let y=ARENA_Y_MIN;y<=ARENA_Y_MAX;y++){
       let key=`${x},${y}`,px=(x-ARENA_X_MIN)*TILE_SIZE,py=(y-ARENA_Y_MIN)*TILE_SIZE;
       if(excludedTiles.has(key)){ctx.fillStyle='#0a0a0f88';ctx.fillRect(px,py,TILE_SIZE,TILE_SIZE);
@@ -2458,7 +2953,37 @@ function render(){
       ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(px,py,TILE_SIZE,TILE_SIZE)}
   }
 
-  if(!sim&&(!autozukMode||practiceState.open)){
+  // Wave Start mode: sensible-tile heatmap overlay
+  let activeWsResult=(appMode==='wavestart')?getActiveWaveStartResult():null;
+  if(appMode==='wavestart'&&waveStartMode&&!waveStartHidden){
+    let bestRes=waveStartRanked[0]||null;
+    for(let key in waveStartResults){
+      let result=waveStartResults[key];
+      let px=(result.x-ARENA_X_MIN)*TILE_SIZE,py=(result.y-ARENA_Y_MIN)*TILE_SIZE;
+      let fx=result.x-ARENA_X_MIN,fy=result.y-ARENA_Y_MIN;
+      let heat=waveStartHeatValue(result.score);
+      ctx.fillStyle=heatmapBlended(heat,fx,fy,0.75);
+      ctx.fillRect(px+1,py+1,TILE_SIZE-2,TILE_SIZE-2);
+      if(TILE_SIZE>=14){
+        ctx.fillStyle=heat>62?'#ccc':heat<26?'#000':'#fff';
+        ctx.font=`bold ${Math.max(8,TILE_SIZE*0.46)}px JetBrains Mono`;
+        ctx.textAlign='center';ctx.textBaseline='middle';
+        drawFlipText(String(result.seeingCount),px+TILE_SIZE/2,py+TILE_SIZE/2);
+      }
+    }
+    if(bestRes){
+      let bx=(bestRes.x-ARENA_X_MIN)*TILE_SIZE,by=(bestRes.y-ARENA_Y_MIN)*TILE_SIZE;
+      ctx.strokeStyle='#00e5ff';ctx.lineWidth=2;ctx.strokeRect(bx+1,by+1,TILE_SIZE-2,TILE_SIZE-2);
+    }
+    if(waveStartSelected){
+      let sx=(waveStartSelected.x-ARENA_X_MIN)*TILE_SIZE,sy=(waveStartSelected.y-ARENA_Y_MIN)*TILE_SIZE;
+      ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.strokeRect(sx,sy,TILE_SIZE,TILE_SIZE);
+    }
+  }
+
+  let showingWsSettled=!sim&&appMode==='wavestart'&&!!activeWsResult&&waveStartView==='settled';
+
+  if(!sim&&!showingWsSettled&&((appMode==='autozuk'&&(!autozukMode||practiceState.open))||appMode==='wavestart')){
     let practicePreview=practiceState.open&&practiceState.tick<15;
     for(let pm of previewMobs){let s=pm.size;ctx.globalAlpha=practicePreview?0.28:0.7;
       ctx.fillStyle=pm.color;ctx.fillRect((pm.x-ARENA_X_MIN)*TILE_SIZE+1,(pm.y-(s-1)-ARENA_Y_MIN)*TILE_SIZE+1,s*TILE_SIZE-2,s*TILE_SIZE-2);
@@ -2470,7 +2995,7 @@ function render(){
 
   // Draw pillars. HP-aware codes override the legacy toggle state.
   let parsedPillars=parseSpawnCode(document.getElementById('spawnCode')?.value||'');
-  let solverPillarFrame=!sim&&solverPreviewState?.frame;
+  let solverPillarFrame=!sim&&appMode==='autozuk'&&solverPreviewState?.frame;
   for(let key of['S','W','N']){let p=PILLAR_LOCS[key],isAlive=false,isCollapsing=false,hpPercent=100;
     if(sim&&sim.dynamicPillars){let rp=sim.region.pillars.find(pp=>pp.id==='pillar'+key);isAlive=!!rp&&!rp.dead;isCollapsing=!!rp?.collapsing&&rp.collapseTick===sim.tick;if(rp)hpPercent=rp.hp<=0?0:Math.max(1,Math.round(rp.hp/rp.maxHp*100))}
     else if(solverPillarFrame?.dynamicPillars){let rp=solverPillarFrame.pillars.find(pp=>pp.id==='pillar'+key);isAlive=!!rp&&!rp.dead;isCollapsing=!!rp?.collapsing&&rp.collapseTick===solverPillarFrame.tick;if(rp)hpPercent=rp.hp<=0?0:Math.max(1,Math.round(rp.hp/rp.maxHp*100))}
@@ -2500,11 +3025,16 @@ function render(){
       drawHealthBar(bx,py-4,py+TILE_SIZE+1,bw,Math.max(0,p.hp/p.maxHp))}
   }
 
+  // Wave Start settled snapshot rendering
+  if(showingWsSettled){
+    drawWaveStartSnapshot(activeWsResult);
+  }
+
   if(!sim&&playerPlacement){let px=(playerPlacement.x-ARENA_X_MIN)*TILE_SIZE,py=(playerPlacement.y-ARENA_Y_MIN)*TILE_SIZE;
-    ctx.fillStyle='#bb88ff88';ctx.fillRect(px+1,py+1,TILE_SIZE-2,TILE_SIZE-2);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(8,TILE_SIZE-6)}px JetBrains Mono`;ctx.textAlign='center';ctx.textBaseline='middle';drawFlipText('P',px+TILE_SIZE/2,py+TILE_SIZE/2)}
+    ctx.fillStyle=showingWsSettled?'#bb88ff':'#bb88ff88';ctx.fillRect(px+1,py+1,TILE_SIZE-2,TILE_SIZE-2);ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(8,TILE_SIZE-6)}px JetBrains Mono`;ctx.textAlign='center';ctx.textBaseline='middle';drawFlipText('P',px+TILE_SIZE/2,py+TILE_SIZE/2)}
 
   // Draw preview mobs in autozuk mode (when no sim is rendering mobs)
-  if(autozukMode&&!sim){
+  if(appMode==='autozuk'&&autozukMode&&!sim){
     let liveFrame=solverPreviewState&&solverPreviewState.frame;
     if(liveFrame)drawSolverPreviewFrame(liveFrame);
     else{for(let pm of previewMobs){let s=pm.size;ctx.globalAlpha=0.5;
@@ -2513,6 +3043,7 @@ function render(){
       ctx.fillStyle=isDarkColor(pm.color)?'#fff':'#000';ctx.font=`bold ${Math.max(10,Math.min(TILE_SIZE*s*0.4,20))}px JetBrains Mono`;ctx.textAlign='center';ctx.textBaseline='middle';drawFlipText(pm.letter,cx,cy);ctx.globalAlpha=1}}
   }
   ctx.restore();
+  updateWaveStartCanvasBar();
   updatePrayerStrip();
 }
 
@@ -2742,6 +3273,10 @@ canvas.addEventListener('click',function(e){
   if(facingSouth){gx=ARENA_X_MAX-Math.floor((e.clientX-rect.left)/TILE_SIZE);gy=ARENA_Y_MAX-Math.floor((e.clientY-rect.top)/TILE_SIZE)}
   else{gx=Math.floor((e.clientX-rect.left)/TILE_SIZE)+ARENA_X_MIN;gy=Math.floor((e.clientY-rect.top)/TILE_SIZE)+ARENA_Y_MIN}
   if(gx<ARENA_X_MIN||gx>ARENA_X_MAX||gy<ARENA_Y_MIN||gy>ARENA_Y_MAX)return;
+  if(appMode==='wavestart'){
+    selectWaveStartTile(gx,gy);
+    return;
+  }
   // Always set player placement
   playerPlacement={x:gx,y:gy};
   if(autozukMode&&!autozukRunning){
@@ -2766,6 +3301,13 @@ function togglePillar(key){
     return;
   }
   pillars[key]=!pillars[key];
+  clearWaveStartState(false);
+  if(appMode==='wavestart'){
+    document.getElementById('detailPanel').classList.add('detail-hidden');
+    document.getElementById('phase1Panel').style.display='';
+    document.getElementById('eventlistSection').style.display='';
+    document.getElementById('resizeHandle').style.display='';
+  }
   updatePreview();
 }
 function syncPillarButtons(parsed){
@@ -2841,12 +3383,18 @@ function randomSpawnCode(){
 
 function resetSim(){
   if(practiceState.open)closePracticeMode(true);
+  waveStartWatchStopTick=null;
   stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
   tickGridUserScrolled=false;eventListUserScrolled=false;
   document.getElementById('tickGridHead').innerHTML='<tr><th class="tick-col">T</th></tr>';
   document.getElementById('tickGridBody').innerHTML='';document.getElementById('tickGridCount').textContent='0 hits';
   document.getElementById('eventCount').textContent='0 events';
   document.getElementById('eventListBody').innerHTML='<div style="padding:8px;text-align:center;color:var(--text-dim);font-size:10px">Load a wave to see events</div>';
+  if(appMode==='wavestart'&&getActiveWaveStartResult()){
+    showWaveStartDetail(waveStartSelected.x,waveStartSelected.y);
+    updateUI();updatePreview();render();
+    return;
+  }
   document.getElementById('detailPanel').classList.add('detail-hidden');
   document.getElementById('phase1Panel').style.display='';
   document.getElementById('eventlistSection').style.display='';
@@ -2882,8 +3430,8 @@ function toggleHideAutozuk(){
 function ensureTickGridView(){if(!document.getElementById('detailPanel').classList.contains('detail-hidden'))closeTileDetail()}
 function stepTick(){if(practiceState.open)closePracticeMode(true);let r=ensureSim();if(!r)return;ensureTickGridView();if(r==='created')return;simulateTick()}
 function togglePlay(){if(practiceState.open)closePracticeMode(true);let r=ensureSim();if(!r)return;ensureTickGridView();if(playing)stopPlay();else{playing=true;document.getElementById('btnPlay').textContent='⏸ PAUSE';document.getElementById('btnPlay').classList.remove('btn-primary');document.getElementById('btnPlay').classList.add('btn-secondary');startPlay()}}
-function startPlay(){let speed=parseInt(document.getElementById('speedSlider').value),interval=Math.max(16,Math.floor(1000/speed));playInterval=setInterval(()=>{if(!sim){stopPlay();return}simulateTick();if(sim.mobs.every(m=>m.dead)){stopPlay();setStatus(`All mobs dead at tick ${sim.tick}!`,'info')}},interval)}
-function stopPlay(){playing=false;if(playInterval)clearInterval(playInterval);playInterval=null;document.getElementById('btnPlay').textContent='▶ PLAY';document.getElementById('btnPlay').classList.add('btn-primary');document.getElementById('btnPlay').classList.remove('btn-secondary')}
+function startPlay(){let speed=parseInt(document.getElementById('speedSlider').value),interval=Math.max(16,Math.floor(1000/speed));playInterval=setInterval(()=>{if(!sim){stopPlay();return}simulateTick();if(sim.stationaryMode&&waveStartWatchStopTick!==null&&sim.tick>=waveStartWatchStopTick){waveStartWatchStopTick=null;stopPlay();setStatus(`Wave settled at tick ${sim.tick}.`,'info');return}if(sim.mobs.every(m=>m.dead)){stopPlay();setStatus(`All mobs dead at tick ${sim.tick}!`,'info')}},interval)}
+function stopPlay(){playing=false;waveStartWatchStopTick=null;if(playInterval)clearInterval(playInterval);playInterval=null;document.getElementById('btnPlay').textContent='▶ PLAY';document.getElementById('btnPlay').classList.add('btn-primary');document.getElementById('btnPlay').classList.remove('btn-secondary')}
 function runTicks(n){if(!ensureSim())return;stopPlay();for(let i=0;i<n;i++){simulateTick();if(sim.mobs.every(m=>m.dead)){setStatus(`All mobs dead at tick ${sim.tick}!`,'info');break}}}
 document.getElementById('speedSlider').addEventListener('input',function(){document.getElementById('speedLabel').textContent=`${this.value} t/s`;if(playing){clearInterval(playInterval);startPlay()}});
 document.getElementById('spawnCode').addEventListener('input',function(){
@@ -2895,7 +3443,9 @@ document.getElementById('spawnCode').addEventListener('input',function(){
     document.getElementById('eventListBody').innerHTML='<div style="padding:8px;text-align:center;color:var(--text-dim);font-size:10px">Load a wave to see events</div>';
     document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';syncStatusBox()}
   autozukMode=false;autozukResults={};excludedTiles=new Set();selectedTile=null;
+  clearWaveStartState(false);
   document.getElementById('detailPanel').classList.add('detail-hidden');document.getElementById('phase1Panel').style.display='';
+  document.getElementById('eventlistSection').style.display='';document.getElementById('resizeHandle').style.display='';
   updatePreview();
 });
 
@@ -3230,7 +3780,463 @@ function closeTileDetail(){
   
   document.getElementById('resizeHandle').style.display='';
   document.getElementById('exportSection').style.display='';
-  selectedTile=null;activePrayerSeq=null;render();
+  if(appMode==='autozuk'){selectedTile=null;activePrayerSeq=null}
+  render();
+}
+
+// =====================================================
+// WAVE START (BOWFA SAFESPOT) MODE UI & CONTROLLER
+// =====================================================
+function waveStartHeatValue(score){
+  if(score<=0)return 0;        // bright green
+  if(score<=15)return score*1.2; // green -> green-yellow
+  if(score<=30)return 18+(score-15)*1.2; // yellow
+  if(score<=55)return 36+(score-30)*0.8; // orange -> red
+  return Math.min(82,56+(score-55)*0.65); // red -> dark red
+}
+
+function getActiveWaveStartResult(){
+  if(!waveStartSelected)return null;
+  let key=`${waveStartSelected.x},${waveStartSelected.y}`;
+  if(waveStartResults[key])return waveStartResults[key];
+  if(waveStartAdhocResult&&waveStartAdhocResult.x===waveStartSelected.x&&waveStartAdhocResult.y===waveStartSelected.y)return waveStartAdhocResult;
+  return null;
+}
+
+function drawWaveStartSnapshot(res){
+  if(!res||!res.snapshotMobs)return;
+  let pxCenter=(res.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+  let pyCenter=(res.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+  // Pass 1: subtle ghost outlines at initial spawn tiles for mobs that moved
+  ctx.save();
+  for(let m of res.snapshotMobs){
+    if(m.x===m.startX&&m.y===m.startY)continue;
+    let s=m.size;
+    let gx=(m.startX-ARENA_X_MIN)*TILE_SIZE+1.5;
+    let gy=(m.startY-(s-1)-ARENA_Y_MIN)*TILE_SIZE+1.5;
+    ctx.strokeStyle=m.color;
+    ctx.globalAlpha=0.28;
+    ctx.lineWidth=1;
+    ctx.setLineDash([3,3]);
+    ctx.strokeRect(gx,gy,s*TILE_SIZE-3,s*TILE_SIZE-3);
+  }
+  ctx.setLineDash([]);
+  ctx.globalAlpha=1;
+
+  // Pass 2: dashed sightlines from seeing mobs to player tile
+  for(let m of res.snapshotMobs){
+    if(!m.hasLOS)continue;
+    let ct=closestTileTo(m,res.x,res.y);
+    let mx=(ct.x-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+    let my=(ct.y-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+    ctx.strokeStyle='rgba(255,72,56,0.78)';
+    ctx.lineWidth=2;
+    ctx.setLineDash([4,4]);
+    ctx.beginPath();
+    ctx.moveTo(mx,my);
+    ctx.lineTo(pxCenter,pyCenter);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // Pass 3: draw mobs at their settled positions
+  for(let m of res.snapshotMobs){
+    let s=m.size;
+    let bx=(m.x-ARENA_X_MIN)*TILE_SIZE+1;
+    let by=(m.y-(s-1)-ARENA_Y_MIN)*TILE_SIZE+1;
+    let bw=s*TILE_SIZE-2,bh=s*TILE_SIZE-2;
+    ctx.globalAlpha=m.hasLOS?0.94:0.74;
+    ctx.fillStyle=m.color;
+    ctx.fillRect(bx,by,bw,bh);
+    ctx.globalAlpha=1;
+    ctx.strokeStyle=m.hasLOS?'#ff4433':'#38d9a9';
+    ctx.lineWidth=m.hasLOS?2:1.5;
+    ctx.strokeRect(bx+0.5,by+0.5,bw-1,bh-1);
+    let cx=(m.x+(s-1)/2-ARENA_X_MIN)*TILE_SIZE+TILE_SIZE/2;
+    let cy=(m.y-(s-1)/2-ARENA_Y_MIN)*TILE_SIZE+TILE_SIZE/2;
+    ctx.fillStyle=isDarkColor(m.color)?'#fff':'#000';
+    ctx.font=`bold ${Math.max(10,Math.min(TILE_SIZE*s*0.4,20))}px JetBrains Mono`;
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    drawFlipText(m.letter,cx,cy);
+  }
+  ctx.restore();
+}
+
+function updateWaveStartCanvasBar(){
+  let bar=document.getElementById('wsCanvasBar');
+  if(!bar)return;
+  let active=appMode==='wavestart'&&!sim?getActiveWaveStartResult():null;
+  if(!active){bar.classList.remove('show');return}
+  bar.classList.add('show');
+  let lbl=document.getElementById('wsCanvasLabel');
+  if(lbl)lbl.textContent=`(${active.x},${active.y}) settled T+${active.settledTick}:`;
+  document.getElementById('wsBtnSettled')?.classList.toggle('active-view',waveStartView==='settled');
+  document.getElementById('wsBtnInitial')?.classList.toggle('active-view',waveStartView==='initial');
+}
+
+function setWaveStartView(view){
+  waveStartView=view==='initial'?'initial':'settled';
+  let active=getActiveWaveStartResult();
+  if(active&&!document.getElementById('detailPanel').classList.contains('detail-hidden')){
+    showWaveStartDetail(active.x,active.y);
+  }
+  render();
+}
+
+function clearWaveStartState(clearStatus){
+  waveStartMode=false;waveStartHidden=false;
+  waveStartResults={};waveStartRanked=[];
+  waveStartSelected=null;waveStartAdhocResult=null;
+  waveStartWatchStopTick=null;
+  let btnHide=document.getElementById('btnHideWS');
+  if(btnHide){btnHide.textContent='HIDE';btnHide.style.background=''}
+  let topList=document.getElementById('waveStartTopList');
+  if(topList)topList.innerHTML='';
+  if(clearStatus){
+    let st=document.getElementById('waveStartStatus');
+    if(st)st.textContent='';
+  }
+}
+
+function resetWaveStart(){
+  stopPlay();sim=null;syncStatusBox();
+  clearWaveStartState(true);
+  document.getElementById('detailPanel').classList.add('detail-hidden');
+  document.getElementById('phase1Panel').style.display='';
+  document.getElementById('eventlistSection').style.display='';
+  document.getElementById('resizeHandle').style.display='';
+  document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';
+  updatePreview();render();
+}
+
+function toggleHideWaveStart(){
+  waveStartHidden=!waveStartHidden;
+  let btn=document.getElementById('btnHideWS');
+  if(btn){
+    btn.textContent=waveStartHidden?'SHOW':'HIDE';
+    btn.style.background=waveStartHidden?'var(--accent-dim)':'';
+  }
+  render();
+}
+
+function setAppMode(mode,options){
+  if(mode!=='autozuk'&&mode!=='wavestart')return;
+  if(autozukRunning)return;
+  if(practiceState.open)closePracticeMode(true);
+  stopPlay();
+  if(sim){
+    sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
+    document.getElementById('tickGridHead').innerHTML='<tr><th class="tick-col">T</th></tr>';
+    document.getElementById('tickGridBody').innerHTML='';
+    document.getElementById('tickGridCount').textContent='0 hits';
+    document.getElementById('eventCount').textContent='0 events';
+    document.getElementById('eventListBody').innerHTML='<div style="padding:8px;text-align:center;color:var(--text-dim);font-size:10px">Load a wave to see events</div>';
+    document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';
+    syncStatusBox();
+  }
+  appMode=mode;
+
+  // Sync accessible tablist + tabpanel state
+  let tabAZ=document.getElementById('tab-autozuk');
+  let tabWS=document.getElementById('tab-wavestart');
+  let panelAZ=document.getElementById('panel-autozuk');
+  let panelWS=document.getElementById('panel-wavestart');
+  let isWS=(mode==='wavestart');
+  if(tabAZ&&tabWS){
+    tabAZ.setAttribute('aria-selected',String(!isWS));
+    tabWS.setAttribute('aria-selected',String(isWS));
+    tabAZ.toggleAttribute('focusgroupstart',!isWS);
+    tabWS.toggleAttribute('focusgroupstart',isWS);
+    tabAZ.tabIndex=isWS?-1:0;
+    tabWS.tabIndex=isWS?0:-1;
+    if(options&&options.focusTab)(isWS?tabWS:tabAZ).focus();
+  }
+  if(panelAZ&&panelWS){
+    if(isWS){panelAZ.hidden='until-found';panelWS.hidden=false}
+    else{panelWS.hidden='until-found';panelAZ.hidden=false}
+  }
+
+  let badge=document.getElementById('stationaryBadge');
+  if(badge)badge.style.display=isWS?'':'none';
+  let practiceBtn=document.getElementById('practiceToggleBtn');
+  if(practiceBtn)practiceBtn.style.display=isWS?'none':'';
+
+  // Restore appropriate right panel for the selected mode
+  if(isWS){
+    let active=getActiveWaveStartResult();
+    if(active){
+      playerPlacement={x:active.x,y:active.y};
+      showWaveStartDetail(active.x,active.y);
+    }else{
+      document.getElementById('detailPanel').classList.add('detail-hidden');
+      document.getElementById('phase1Panel').style.display='';
+      document.getElementById('eventlistSection').style.display='';
+      document.getElementById('resizeHandle').style.display='';
+    }
+  }else{
+    if(selectedTile&&autozukResults[`${selectedTile.x},${selectedTile.y}`]){
+      playerPlacement={x:selectedTile.x,y:selectedTile.y};
+      activePrayerSeq=autozukResults[`${selectedTile.x},${selectedTile.y}`].prayer;
+      showTileDetail(selectedTile.x,selectedTile.y);
+    }else{
+      document.getElementById('detailPanel').classList.add('detail-hidden');
+      document.getElementById('phase1Panel').style.display='';
+      document.getElementById('eventlistSection').style.display='';
+      document.getElementById('resizeHandle').style.display='';
+    }
+  }
+  render();
+}
+
+function initializeModeTabs(){
+  let tablist=document.getElementById('modeTablist');
+  let tabs=[document.getElementById('tab-autozuk'),document.getElementById('tab-wavestart')].filter(Boolean);
+  // Keyboard fallback when native focusgroup is unavailable
+  if(tablist&&!Object.hasOwn(HTMLElement.prototype,'focusGroup')){
+    tablist.addEventListener('keydown',e=>{
+      let idx=tabs.indexOf(document.activeElement);
+      if(idx<0)return;
+      if(e.key==='ArrowRight'||e.key==='ArrowLeft'||e.key==='Home'||e.key==='End'){
+        e.preventDefault();
+        let next=idx;
+        if(e.key==='ArrowRight')next=(idx+1)%tabs.length;
+        else if(e.key==='ArrowLeft')next=(idx-1+tabs.length)%tabs.length;
+        else if(e.key==='Home')next=0;
+        else if(e.key==='End')next=tabs.length-1;
+        setAppMode(next===0?'autozuk':'wavestart',{focusTab:true});
+      }
+    });
+  }
+  // Sync tab selection if browser Find-in-Page matches hidden="until-found" panel
+  document.getElementById('panel-autozuk')?.addEventListener('beforematch',()=>setAppMode('autozuk'));
+  document.getElementById('panel-wavestart')?.addEventListener('beforematch',()=>setAppMode('wavestart'));
+}
+
+function runWaveStartFinder(){
+  let code=document.getElementById('spawnCode').value;
+  if(!code.trim()){showSpawnCodeError();setStatus('Enter a spawn code first','error');return}
+  let parsed=cleanSpawnCodeForRun();
+  if(parsed.error){setStatus(parsed.error,'error');return}
+  code=document.getElementById('spawnCode').value;
+
+  stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
+  document.getElementById('tickGridHead').innerHTML='<tr><th class="tick-col">T</th></tr>';
+  document.getElementById('tickGridBody').innerHTML='';document.getElementById('tickGridCount').textContent='0 hits';
+  document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';syncStatusBox();
+  updatePreview();
+
+  let pillarOnly=document.getElementById('wsPillarOnly')?.checked!==false;
+  let t0=performance.now();
+  let solved=solveWaveStart(code,pillars,{includeAll:!pillarOnly});
+  let elapsed=Math.max(1,Math.round(performance.now()-t0));
+  if(solved.error){setStatus(solved.error,'error');return}
+
+  waveStartResults=solved.results;
+  waveStartRanked=solved.ranked;
+  waveStartMode=true;
+  waveStartHidden=false;
+  waveStartAdhocResult=null;
+  waveStartView='settled';
+  let btnHide=document.getElementById('btnHideWS');
+  if(btnHide){btnHide.textContent='HIDE';btnHide.style.background=''}
+
+  let statusEl=document.getElementById('waveStartStatus');
+  if(solved.best){
+    waveStartSelected={x:solved.best.x,y:solved.best.y};
+    playerPlacement={x:solved.best.x,y:solved.best.y};
+    if(statusEl){
+      statusEl.textContent=`Best: (${solved.best.x},${solved.best.y}) — ${solved.best.seeingCount} seeing, score ${solved.best.score} (${solved.evaluatedCount} tiles in ${elapsed}ms)`;
+    }
+    renderWaveStartTopList();
+    showWaveStartDetail(solved.best.x,solved.best.y);
+  }else{
+    waveStartSelected=null;
+    if(statusEl)statusEl.textContent='No valid starting tiles found.';
+    renderWaveStartTopList();
+  }
+  render();
+}
+
+function selectWaveStartTile(x,y){
+  let code=document.getElementById('spawnCode').value;
+  if(!code.trim()){
+    playerPlacement={x,y};
+    render();
+    return;
+  }
+  let parsed=parseSpawnCode(code);
+  if(parsed.error){playerPlacement={x,y};render();return}
+
+  // Stop any running playback so the settled snapshot for the newly clicked tile displays cleanly
+  if(sim){
+    stopPlay();sim=null;tickEvents=[];tickHits={};gridMobColumns=[];
+    document.getElementById('tickDisplay').innerHTML='<span>TICK</span><br>—';
+    syncStatusBox();
+  }
+  playerPlacement={x,y};
+  let key=`${x},${y}`;
+  if(waveStartResults[key]){
+    waveStartSelected={x,y};
+    waveStartAdhocResult=null;
+    showWaveStartDetail(x,y);
+    renderWaveStartTopList();
+    render();
+    return;
+  }
+  // Evaluate clicked tile on-the-fly even if outside sensible pillar zones
+  let resolvedPillars=effectivePillarConfig(parsed,pillars);
+  let region=createRegion(resolvedPillars);
+  if(region.blocked[(x<<6)|y]){render();return}
+  let initMobs=wsBuildInitialMobs(parsed);
+  if(initMobs.some(m=>collisionMath(m.x,m.y,m.size,x,y,1))){render();return}
+  waveStartAdhocResult=wsSimulateTile(parsed,{x,y},region);
+  waveStartSelected={x,y};
+  showWaveStartDetail(x,y);
+  renderWaveStartTopList();
+  render();
+}
+
+function watchWaveStartMovement(){
+  let active=getActiveWaveStartResult();
+  if(!active)return;
+  playerPlacement={x:active.x,y:active.y};
+  stopPlay();sim=null;
+  let r=ensureSim();
+  if(!r)return;
+  ensureTickGridView();
+  // Pause automatically right after mobs reach their settled tick (spawn tick 15 + settledTick)
+  waveStartWatchStopTick=15+Math.max(1,active.settledTick+1);
+  playing=true;
+  document.getElementById('btnPlay').textContent='⏸ PAUSE';
+  document.getElementById('btnPlay').classList.remove('btn-primary');
+  document.getElementById('btnPlay').classList.add('btn-secondary');
+  startPlay();
+}
+
+function renderWaveStartTopList(){
+  let container=document.getElementById('waveStartTopList');
+  if(!container)return;
+  if(!waveStartRanked.length){container.innerHTML='';return}
+  let top=waveStartRanked.slice(0,6);
+  let html='<div class="ws-section-title" style="margin-top:4px"><span>Top Start Tiles</span><span>Seeing / Score</span></div>';
+  for(let item of top){
+    let isSel=waveStartSelected&&waveStartSelected.x===item.x&&waveStartSelected.y===item.y;
+    html+=`<button type="button" class="ws-top-item${isSel?' active':''}" onclick="selectWaveStartTile(${item.x},${item.y})">
+      <span class="ws-top-rank">#${item.rank}</span>
+      <span class="ws-top-tile">(${item.x},${item.y})</span>
+      <span class="ws-badge ${item.tier}" style="font-size:8px;padding:1px 4px">${htmlEscape(item.verdict)}</span>
+      <span class="ws-top-meta">${item.seeingCount} · ${item.score}</span>
+    </button>`;
+  }
+  container.innerHTML=html;
+}
+
+function wsPrayerSummaryHtml(res){
+  let p=res.recommendedPrayer;
+  if(p==='none'){
+    return `<div class="ws-prayer-box"><div><div class="ws-pray-label" style="color:#3ee374">No Overhead Needed</div><div class="ws-pray-sub">Complete safespot — 0 mobs see you after settling</div></div></div>`;
+  }
+  if(p==='mage'||p==='range'||p==='melee'){
+    let names={mage:'Protect from Magic',range:'Protect from Missiles',melee:'Protect from Melee'};
+    return `<div class="ws-prayer-box"><img src="${PRAYER_IMG_DATA[p]}" alt=""><div><div class="ws-pray-label">${names[p]}</div><div class="ws-pray-sub">Camp 1 prayer — all seeing mobs share this style</div></div></div>`;
+  }
+  if(p==='alt'){
+    return `<div class="ws-prayer-box"><img src="${PRAYER_IMG_DATA.mage}" alt=""><img src="${PRAYER_IMG_DATA.range}" alt=""><div><div class="ws-pray-label" style="color:#ffab4c">1t / 2t Alternate Required</div><div class="ws-pray-sub">Blob sees you — style adapts to your overhead</div></div></div>`;
+  }
+  if(p==='flick'){
+    return `<div class="ws-prayer-box"><img src="${PRAYER_IMG_DATA.mage}" alt=""><img src="${PRAYER_IMG_DATA.range}" alt=""><div><div class="ws-pray-label" style="color:#ffab4c">Multi-Style Off-Tick Flick</div><div class="ws-pray-sub">Multiple fixed styles see you — check attack ticks below</div></div></div>`;
+  }
+  return `<div class="ws-prayer-box"><img src="${PRAYER_IMG_DATA.mage}" alt=""><img src="${PRAYER_IMG_DATA.range}" alt=""><div><div class="ws-pray-label" style="color:#ff6666">Heavy Multi-Style Danger</div><div class="ws-pray-sub">Same-ticked or 3+ styles — avoid starting here</div></div></div>`;
+}
+
+function showWaveStartDetail(x,y){
+  let res=getActiveWaveStartResult();
+  if(!res||res.x!==x||res.y!==y){
+    document.getElementById('detailPanel').classList.add('detail-hidden');
+    return;
+  }
+  document.getElementById('phase1Panel').style.display='none';
+  document.getElementById('liveDetailPanel').style.display='none';
+  document.getElementById('eventlistSection').style.display='none';
+  document.getElementById('resizeHandle').style.display='none';
+  let dp=document.getElementById('detailPanel');
+  dp.classList.remove('detail-hidden');
+
+  let rankText=res.rank?`Rank #${res.rank}`:'Custom Tile';
+  let scoreClass=res.score<=12?'good':res.score<=35?'warn':'bad';
+
+  let warningsHtml='';
+  if(res.warnings&&res.warnings.length){
+    warningsHtml='<div class="ws-warning-list">'+res.warnings.map(w=>`<div class="ws-warning-item">⚠ ${htmlEscape(w)}</div>`).join('')+'</div>';
+  }
+
+  let seeingHtml='';
+  if(res.seeing.length===0){
+    seeingHtml='<div style="padding:6px;color:#3ee374;font-size:10px;background:var(--bg);border-radius:5px;border:1px solid #1eb95044">None — all mobs are trapped behind pillars!</div>';
+  }else{
+    seeingHtml='<div class="ws-mob-list">'+res.seeing.map(m=>{
+      let tc=isDarkColor(m.color)?'#fff':'#000';
+      let flags=[];
+      flags.push(`sees T+${m.firstSightTick}`);
+      if(m.atkSpeed===4&&m.type!=='blob')flags.push(`cycle %4=${m.firstSightTick%4}`);
+      if(m.secondaryMelee)flags.push('MELEE RANGE!');
+      if(!m.inBowfaRange)flags.push(`dist ${m.dist} (>10)`);
+      return `<div class="ws-mob-row seeing">
+        <span class="mob-col-badge" style="background:${m.color};color:${tc}">${m.letter}</span>
+        <span><strong>${WAVE_START_MOB_NAMES[m.type]}</strong> (${m.x},${m.y})</span>
+        <span class="ws-mob-meta">${htmlEscape(flags.join(' · '))}</span>
+      </div>`;
+    }).join('')+'</div>';
+  }
+
+  let trappedHtml='';
+  if(res.trapped.length===0){
+    trappedHtml='<div style="padding:5px;color:var(--text-dim);font-size:9px">No trapped mobs</div>';
+  }else{
+    trappedHtml='<div class="ws-mob-list">'+res.trapped.map(m=>{
+      let tc=isDarkColor(m.color)?'#fff':'#000';
+      let note=m.type==='meleer'?'trapped (digs later)':m.type==='mager'?'trapped (can respawn)':'trapped';
+      return `<div class="ws-mob-row trapped">
+        <span class="mob-col-badge" style="background:${m.color};color:${tc}">${m.letter}</span>
+        <span>${WAVE_START_MOB_NAMES[m.type]} (${m.x},${m.y})</span>
+        <span class="ws-mob-meta">${note}</span>
+      </div>`;
+    }).join('')+'</div>';
+  }
+
+  let breakdownHtml='<div class="ws-breakdown">'+res.breakdown.map(b=>
+    `<div class="ws-breakdown-row"><span>${htmlEscape(b.label)}</span><span class="delta">${b.delta>0?'+'+b.delta:b.delta}</span></div>`
+  ).join('')+'</div>';
+
+  dp.innerHTML=`
+    <div class="ws-header-row">
+      <h3 style="margin-bottom:0">Tile (${x}, ${y})</h3>
+      <div style="display:flex;align-items:center;gap:5px">
+        <span style="font-size:9px;color:var(--text-dim)">${rankText}</span>
+        <span class="ws-badge ${res.tier}">${htmlEscape(res.verdict)}</span>
+      </div>
+    </div>
+    ${wsPrayerSummaryHtml(res)}
+    <div class="ws-view-bar">
+      <button type="button" class="btn btn-secondary${waveStartView==='settled'?' active-view':''}" onclick="setWaveStartView('settled')">SETTLED (T+${res.settledTick})</button>
+      <button type="button" class="btn btn-secondary${waveStartView==='initial'?' active-view':''}" onclick="setWaveStartView('initial')">INITIAL</button>
+      <button type="button" class="btn btn-primary" onclick="watchWaveStartMovement()">▶ WATCH</button>
+    </div>
+    <div class="detail-stat"><span class="label score-active">Bowfa Danger Score</span><span class="value ${scoreClass}">${res.score}</span></div>
+    <div class="detail-stat"><span class="label">Mobs Seeing You</span><span class="value ${res.seeingCount===0?'good':res.seeingCount===1?'warn':'bad'}">${res.seeingCount} / ${res.seeingCount+res.trappedCount}</span></div>
+    <div class="detail-stat"><span class="label">Distinct Styles</span><span class="value">${res.distinctStyleCount}</span></div>
+    <div class="detail-stat"><span class="label">Wave Settles At</span><span class="value">T+${res.settledTick} (tick ${15+res.settledTick})</span></div>
+    ${warningsHtml}
+    <div class="ws-section-title"><span>Mobs Seeing You</span><span>${res.seeingCount}</span></div>
+    ${seeingHtml}
+    <div class="ws-section-title"><span>Trapped Mobs</span><span>${res.trappedCount}</span></div>
+    ${trappedHtml}
+    <div class="ws-section-title"><span>Score Breakdown</span><span>Total ${res.score}</span></div>
+    ${breakdownHtml}
+    <div style="margin-top:10px;text-align:center">
+      <button type="button" class="btn btn-secondary" onclick="closeTileDetail()" style="font-size:10px;padding:6px 14px">← Tick Grid / Events</button>
+    </div>
+  `;
 }
 
 const PRACTICE_PRAYERS={
@@ -3493,7 +4499,7 @@ window.__autozukDevTest = function(){
 
 // ===== INIT =====
 window.addEventListener('beforeunload', ()=>{ if(window._autozukPool) window._autozukPool.terminate(); });
-initializeEquipmentSelector();resizeCanvas();updatePreview();render();
+initializeModeTabs();initializeEquipmentSelector();resizeCanvas();updatePreview();render();
 </script>
 </body>
 </html>

@@ -1,0 +1,127 @@
+// Unit tests for the Wave Start (Bowfa Safespot) solver in sim-core.
+const fs = require('fs');
+const vm = require('vm');
+
+const src = fs.readFileSync('index.html', 'utf8');
+const code = /<script id="sim-core">([\s\S]*?)<\/script>/.exec(src)[1];
+
+const ctx = vm.createContext({
+  console, Math, Set, Map, Uint8Array, Infinity, NaN, isNaN, parseInt, parseFloat, JSON
+});
+vm.runInContext(code, ctx);
+
+const probe = `
+const tests = [];
+function assert(cond, msg){
+  if(!cond) throw new Error('FAIL: ' + msg);
+  tests.push('OK: ' + msg);
+}
+
+// 1. Sensible tile filtering vs full arena
+const fullRegion = createRegion({S:true,W:true,N:true});
+const sensible = wsGetCandidateTiles(fullRegion, [], false);
+const fullArena = wsGetCandidateTiles(fullRegion, [], true);
+assert(sensible.length > 100 && sensible.length < fullArena.length * 0.5,
+  'sensible tiles subset (' + sensible.length + ' vs full ' + fullArena.length + ')');
+// North pillar classic start tiles must be included
+assert(sensible.some(t => t.x === 18 && t.y === 5), 'tile north of North pillar (18,5) is sensible');
+assert(sensible.some(t => t.x === 21 && t.y === 8), 'tile east of North pillar (21,8) is sensible');
+// Open center far from all pillars should be excluded
+assert(!sensible.some(t => t.x === 15 && t.y === 15), 'open center (15,15) excluded in pillar-only mode');
+
+// 2. Active pillars respected + all-dead fallback works
+const noPillarRegion = createRegion({S:false,W:false,N:false});
+const noPillarTiles = wsGetCandidateTiles(noPillarRegion, [], false);
+assert(noPillarTiles.length === ARENA_W * ARENA_H, 'all-dead pillars falls back to all walkable tiles');
+
+const northOnly = solveWaveStart('MOOOOOROO', {S:false,W:false,N:true});
+const allPillars = solveWaveStart('MOOOOOROO', {S:true,W:true,N:true});
+assert(northOnly.evaluatedCount < allPillars.evaluatedCount,
+  'single active pillar evaluates fewer tiles (' + northOnly.evaluatedCount + ' < ' + allPillars.evaluatedCount + ')');
+
+// 3. Nibblers ignored even on HP-aware codes or all-dead pillars
+const hpSolved = solveWaveStart('OX1OY2MOOOO007221', {S:true,W:true,N:true});
+assert(!hpSolved.error && hpSolved.best, 'HP-aware code solves cleanly');
+assert(hpSolved.best.snapshotMobs.every(m => m.type !== 'nibbler'), 'nibblers are ignored');
+assert(hpSolved.resolvedPillars.N === false && hpSolved.resolvedPillars.S === true && hpSolved.resolvedPillars.W === true,
+  'pillar availability parsed from HP suffix');
+
+// 4. Bowfa scoring hierarchy checks
+const rEmpty = scoreWaveStartResult([], [{type:'mager'}], {x:18,y:5}, fullRegion);
+assert(rEmpty.score === 0 && rEmpty.verdict === 'FULL SAFESPOT', '0 seeing mobs scores 0');
+
+// 1 Mager (no meleer) vs 1 Ranger (mager trapped) vs 1 Bat (mager trapped)
+const mob = (type, style, atkSpeed, x, y, tick=1) => ({
+  type, style, atkSpeed, size: MOB_DEFS[type].size, x, y, firstSightTick: tick
+});
+const sMagerOnly = scoreWaveStartResult([mob('mager','magic',4,20,12,1)], [mob('ranger','range',4,2,6,1)], {x:18,y:5}, fullRegion);
+const sRangerTrappedMager = scoreWaveStartResult([mob('ranger','range',4,20,12,1)], [mob('mager','magic',4,2,6,1)], {x:18,y:5}, fullRegion);
+const sBatTrappedMager = scoreWaveStartResult([mob('bat','range',3,20,10,1)], [mob('mager','magic',4,2,6,1)], {x:18,y:5}, fullRegion);
+assert(sMagerOnly.score < sBatTrappedMager.score,
+  '1 Mager (' + sMagerOnly.score + ') beats 1 Bat when mager trapped (' + sBatTrappedMager.score + ')');
+assert(sMagerOnly.score < sRangerTrappedMager.score,
+  '1 Mager (' + sMagerOnly.score + ') beats 1 Ranger when mager trapped (' + sRangerTrappedMager.score + ')');
+
+// 1 Mager WITH trapped Meleer vs 1 Bat / 1 Meleer / 1 Ranger
+const sMagerWithTrappedMeleer = scoreWaveStartResult(
+  [mob('mager','magic',4,20,12,1)],
+  [mob('meleer','melee',4,2,6,1)],
+  {x:18,y:5}, fullRegion
+);
+const sMeleerOnly = scoreWaveStartResult(
+  [mob('meleer','melee',4,17,5,1)],
+  [mob('mager','magic',4,2,6,1)],
+  {x:18,y:5}, fullRegion
+);
+assert(sMagerWithTrappedMeleer.score > sMagerOnly.score + 10,
+  '1 Mager + trapped Meleer penalized for dig risk (' + sMagerWithTrappedMeleer.score + ' vs ' + sMagerOnly.score + ')');
+assert(sMeleerOnly.score < sMagerWithTrappedMeleer.score,
+  '1 Meleer (' + sMeleerOnly.score + ') beats 1 Mager + trapped Meleer (' + sMagerWithTrappedMeleer.score + ')');
+assert(sBatTrappedMager.score < sMagerWithTrappedMeleer.score,
+  '1 Bat (' + sBatTrappedMager.score + ') beats 1 Mager + trapped Meleer (' + sMagerWithTrappedMeleer.score + ')');
+
+// Blob + anything penalized heavily compared to single style
+const sBlobPlusRanger = scoreWaveStartResult(
+  [mob('blob','blob',3,20,12,1), mob('ranger','range',4,23,12,2)],
+  [],
+  {x:18,y:5}, fullRegion
+);
+const sRangerPlusBat = scoreWaveStartResult(
+  [mob('ranger','range',4,20,12,1), mob('bat','range',3,22,10,2)],
+  [],
+  {x:18,y:5}, fullRegion
+);
+assert(sRangerPlusBat.score < sBlobPlusRanger.score,
+  'same-style Ranger+Bat (' + sRangerPlusBat.score + ') beats Blob+Ranger (' + sBlobPlusRanger.score + ')');
+assert(sBlobPlusRanger.verdict === 'BLOB MIX', 'Blob+Ranger labeled BLOB MIX');
+
+// Same-tick vs off-tick Mager + Ranger
+const sMR_offTick = scoreWaveStartResult(
+  [mob('mager','magic',4,20,12,1), mob('ranger','range',4,23,12,2)],
+  [],
+  {x:18,y:5}, fullRegion
+);
+const sMR_sameTick = scoreWaveStartResult(
+  [mob('mager','magic',4,20,12,1), mob('ranger','range',4,23,12,5)],
+  [],
+  {x:18,y:5}, fullRegion
+);
+assert(sMR_offTick.score < sMR_sameTick.score && sMR_sameTick.sameTickConflict,
+  'off-tick M+R (' + sMR_offTick.score + ') beats same-tick M+R (' + sMR_sameTick.score + ')');
+
+// 5. Meleer dig is NOT triggered during wave-start settling (meleer south of N pillar at slot 5: {17,18})
+const trappedMeleerWave = solveWaveStart('OOOOXOOOO', {S:true,W:true,N:true});
+const northSafespot = trappedMeleerWave.results['19,5'];
+assert(northSafespot && northSafespot.seeingCount === 0 && northSafespot.settledTick < 25,
+  'trapped meleer settles behind pillar without digging (seeing=' + northSafespot.seeingCount + ', T+' + northSafespot.settledTick + ')');
+
+// 6. Real Inferno wave 63 smoke test
+const w63 = solveWaveStart('MRXBYOOOO', {S:true,W:true,N:true});
+assert(w63.best && w63.best.snapshotMobs.length === 5, 'Wave 63 snapshot captures all 5 mobs');
+tests.push('INFO: Wave 63 best=(' + w63.best.x + ',' + w63.best.y + ') seeing=' + w63.best.seeingCount + ' score=' + w63.best.score + ' verdict=' + w63.best.verdict);
+
+globalThis.__tests = tests;
+`;
+
+vm.runInContext(probe, ctx);
+for (const line of ctx.__tests) console.log(line);
